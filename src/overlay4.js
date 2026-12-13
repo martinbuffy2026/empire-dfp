@@ -24,16 +24,16 @@ if(location.protocol!=='file:'){(function(){
     async remove(id,name){if(!confirm(tf('Remove {0}\'s account? Their past games stay.',name)))return;const r=await call('/api/users/'+id+'/remove',{});A.msg=r.error||t('Account removed.');await acct.loadUsers();},
     toggle(id){A.pick[id]=!A.pick[id];},
     est(){const c=(A.clocks||{})[val('gc')];if(!c)return;const len=+val('glen')||0;const cus=val('gc')==='custom'||len>0;document.getElementById('gcx').style.display=cus?'':'none';document.getElementById('gh').parentElement.style.display=len?'none':'';
-      const hrsR=len?len/Math.max(1,+val('gr')||1):cus?(+val('gh')||24):c.roundH,unit=cus?val('gt'):c.ts,n=+val('gr')||0;const days=n*hrsR/24;
+      const hrsR=len?len/Math.max(1,+val('gr')||1):cus?(+val('gh')||24):c.roundH,unit=cus?val('gt'):c.ts,n=+val('gr')||0;const eff=Math.max(hrsR*.6,4/60)+4*Math.max(hrsR*.1,1.5/60);const days=n*Math.max(hrsR,eff)/24;
       document.getElementById('grl').textContent=t(unit==='month'?'Game length (months)':'Game length (years)');
-      document.getElementById('gest').textContent=tf('{0} game {1} · about {2} in real life',n,t(unit==='month'?'months':'years'),days>=60?Math.round(days/30.4)+' '+t('months'):days>=2?Math.round(days)+' '+t('days'):Math.round(days*24)+' h');},
+      document.getElementById('gest').textContent=(hrsR<1/6?t('⚠️ Very fast: rounds are under 10 minutes, so screens move on quickly. Best for solo or bot tests. ')+' ':'')+tf('{0} game {1} · about {2} in real life',n,t(unit==='month'?'months':'years'),days>=60?Math.round(days/30.4)+' '+t('months'):days>=2?Math.round(days)+' '+t('days'):Math.round(days*24)+' h');},
     async create(){const uids=Object.keys(A.pick).filter(k=>A.pick[k]).map(Number);
       const len=+val('glen')||0;const r=await call('/api/games',{name:val('gn'),uids,clock:len?'custom':val('gc'),roundH:len?len/Math.max(1,+val('gr')||1):(+val('gh')||24),mode:val('gm'),help:val('ghelp'),scen:val('gsc'),bots:[...Array(+val('be')||0).fill('easy'),...Array(+val('bn')||0).fill('normal'),...Array(+val('bh')||0).fill('hard')],early:document.getElementById('ge').checked,rounds:+val('gr')||0,timescale:val('gt'),simul:val('gs')!=='seq'});
       if(r.error){A.msg=r.error;render();return}A.pick={};A.tab='games';A.msg=t('Game created and started.');await acct.loadGames();},
     async advance(id){await call('/api/games/'+id+'/advance',{});await acct.loadGames();},
     async del(id,name){if(!confirm(tf('Delete the game "{0}"? This cannot be undone.',name)))return;await call('/api/games/'+id+'/delete',{});await acct.loadGames();},
-    open(id){A.chatOpen=false;A.rep=null;A.gidShown=null;_charts=false;_offers=false;_gloss=false;_arena=false;_city=false;A.gid=id;last='';_adv=false;_debrief=false;_balance=false;_standings=false;poll();},
-    back(){try{app.scrollTop=0}catch(e){};A.gid=null;S=null;_adv=false;VIEW='home';acct.loadGames();},
+    open(id){document.getElementById('movedbar')?.remove();A.lastAct=Date.now();A.chatOpen=false;A.rep=null;A.gidShown=null;_charts=false;_offers=false;_gloss=false;_arena=false;_city=false;A.gid=id;last='';_adv=false;_debrief=false;_balance=false;_standings=false;poll();},
+    back(){document.getElementById('movedbar')?.remove();try{app.scrollTop=0}catch(e){};A.gid=null;S=null;_adv=false;VIEW='home';acct.loadGames();},
     chat(o){A.chatOpen=o;if(o)try{localStorage.setItem('empire_chat_'+A.gid,String((A.meta&&A.meta.chat||[]).length?A.meta.chat[A.meta.chat.length-1].t:0))}catch(e){}render();},
     async send(){const v=(window._chatDraft||'').trim();if(!v||!A.gid)return;window._chatDraft='';await call('/api/games/'+A.gid+'/chat',{text:v});last='';poll();},
     async install(){if(window._bip){window._bip.prompt();window._bip=null;render()}},
@@ -56,11 +56,11 @@ if(location.protocol!=='file:'){(function(){
     async adminFF(id){const n=+prompt(t('Fast-forward how many rounds?'),'12');if(!n)return;const r=await call('/api/games/'+id+'/admin',{op:'ff',n});A.msg=r.error||tf('Fast-forwarded to round {0}.',r.year);A.rep=null;await acct.loadGames()},
     async importGame(){const f=document.getElementById('impf').files[0];if(!f)return;let d;try{d=JSON.parse(await f.text())}catch(e){A.msg=t('That is not an EMPIRE backup file.');render();return}const r=await call('/api/games/import',{game:d});A.msg=r.error||t('Game restored.');await acct.loadGames()},
     helpPing(){if(A.gid)call('/api/games/'+A.gid+'/act',{fn:'helpUsed',args:[]})},
-    async ready(){if(!A.gid)return;await call('/api/games/'+A.gid+'/ready',{});poll();},
+    async ready(){A.lastAct=Date.now();if(!A.gid)return;await call('/api/games/'+A.gid+'/ready',{});poll();},
   };
   const QUIET={helpUsed:1,endTurn:1,autopilot:1,advOps:1,dSet:1,rTerms:1,rWeekends:1,funStyle:1,dLife:1,dIns:1,quiz:1};
   window.toast=(msg)=>{let d=document.getElementById('toast');if(!d){d=document.createElement('div');d.id='toast';d.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:90%;background:#222;color:#fff;border-left:4px solid var(--gold);padding:10px 14px;border-radius:8px;z-index:9999;font-size:14px;box-shadow:0 4px 16px #0008';document.body.appendChild(d)}d.textContent=msg;d.style.display='block';clearTimeout(window._tt);window._tt=setTimeout(()=>d.style.display='none',4500)};
-  dispatch=function(fn,...args){if(fn==='restart'){acct.back();return}if(!A.gid||A.busy)return;A.busy=true;try{closeSheet()}catch(e){}
+  dispatch=function(fn,...args){A.lastAct=Date.now();if(fn==='restart'){acct.back();return}if(!A.gid||A.busy)return;A.busy=true;try{closeSheet()}catch(e){}
     const before=JSON.stringify(S);call('/api/games/'+A.gid+'/act',{fn,args}).then(async()=>{last='';await poll();A.busy=false;
       if(!QUIET[fn]&&JSON.stringify(S)===before)toast(t("That didn't go through — check your cash, actions, minimum amount or requirements."));render()}).catch(()=>{A.busy=false})};
   let last='';
@@ -71,7 +71,13 @@ if(location.protocol!=='file:'){(function(){
     const me0=S&&S.players&&S.players[r.pid],me1=r.S.players[r.pid];
     if(me0&&me1&&A.gidShown===id){const d=me1.cash-me0.cash;if(Math.abs(d)>=10000)setTimeout(()=>floatMoney(d),50);const n0=(me0.advNews||[])[0],n1=(me1.advNews||[])[0];if(n1&&n1!==n0&&/won|Achievement|JACKPOT|champion|Key account signed|breakthrough|level \d+!/i.test(n1))setTimeout(confetti,100)}
     if(r.S.screen==='final'&&A.gidShown===id&&S&&S.screen!=='final')setTimeout(confetti,200);A.gidShown=id;
-    S=r.S;VIEW='game';if(!document.querySelector('.sheet-bg'))render();
+    const moved=S&&r.S&&A.gidShown===id&&S.screen!==r.S.screen&&Date.now()-(A.lastAct||0)>4000&&VIEW==='game';
+    S=r.S;VIEW='game';
+    if(moved&&!document.getElementById('movedbar')){const prev=A.prevScreen;const nb=document.createElement('div');nb.id='movedbar';
+      nb.style.cssText='position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 16px);transform:translateX(-50%);z-index:9990;background:var(--gold);color:#111;font-weight:800;padding:14px 18px;border-radius:14px;box-shadow:0 6px 20px #000a;cursor:pointer;max-width:92vw;text-align:center';
+      nb.textContent=t('The game moved on — tap when you are ready to continue ▶');nb.onclick=()=>{nb.remove();render()};document.body.appendChild(nb);return}
+    if(document.getElementById('movedbar'))return;
+    if(!document.querySelector('.sheet-bg'))render();
     if(S.screen==='act'&&!_adv&&!_arena&&_tour<0&&!(()=>{try{return localStorage.getItem('empire_tour_done')}catch(e){return 1}})())setTimeout(tourStart,600);}
   setInterval(()=>{if(A.gid&&!document.hidden)poll()},3000);
   setInterval(()=>{if(!A.gid&&A.user&&VIEW==='home'&&!document.hidden&&!document.activeElement?.matches('input,select'))acct.loadGames()},60000);
