@@ -425,6 +425,12 @@ const FR={
 
 /* Data tables get French names swapped in; every lookup by key keeps working. */
 Object.assign(FR,{
+"Key account lost: {0} ({1} sites) left {2}.":"Compte clé perdu : {0} ({1} sites) a quitté {2}.","Key account signed: {0} moved {1} sites to {2}!":"Compte clé signé : {0} confie {1} sites à {2} !",
+"Won back {0} ({1} sites)!":"{0} ({1} sites) est de retour !","{0} said no for now. Try again later.":"{0} refuse pour l'instant. Réessayez plus tard.","Margin last period":"Marge de la dernière période",
+"Target 35–40%, never below 30%":"Cible de 35 à 40 %, jamais sous 30 %","Key accounts":"Comptes clés","Win back {0}":"Reconquérir {0}","{0} sites · better odds with a strong reputation":"{0} sites · meilleures chances avec une bonne réputation",
+"{0} is running a {1}% margin. Aim for 35–40% (30% minimum): raise contract pricing or fill your techs' schedules.":"{0} roule à {1} % de marge. Visez 35 à 40 % (30 % minimum) : augmentez vos prix ou remplissez l'horaire de vos techniciens.",
+"After 3 years: positive cash, net worth above $400k, no more contracts than your techs can service, reputation 50+ and under $30k unpaid invoices.":"Après 3 ans : liquidités positives, valeur nette de plus de 400 k$, pas plus de contrats que vos techniciens peuvent servir, réputation de 50+ et moins de 30 k$ de factures impayées.",
+"Coach":"Coach","Manager notes":"Notes du gestionnaire","Add a note for {0}":"Ajouter une note pour {0}","Save note":"Enregistrer la note","Coach (can view reports and leave notes)":"Coach (voit les rapports et laisse des notes)","Download training records (Excel)":"Télécharger le suivi de formation (Excel)",
 "Your debts are wiped, you restart with {0}, and no lender will touch you for four years.":"Vos dettes sont effacées, vous recommencez avec {0}, et aucun prêteur ne vous suivra pendant quatre ans.",
 "{0} acquired {1} and merged it into their {2}.":"{0} a acquis {1} et l'a fusionné avec son {2}.",
 "{0} acquired {1} ({2}) for {3}.":"{0} a acquis {1} ({2}) pour {3}.",
@@ -795,7 +801,7 @@ function tline(s){
 }
 
 /* ===================== CONFIG ===================== */
-const VERSION='v30 · DFP team edition';
+const VERSION='v31 · DFP team edition';
 const K=1000,RETIRE=75,MAXBIZ=10,MAXPLAYERS=10;
 const PEER_OPTS={debug:0,config:{iceServers:[
   {urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},
@@ -1580,7 +1586,7 @@ function endAge(p){return p.age?p.age+S.rounds:null}
 /* ===================== YEAR FLOW ===================== */
 function startYear(){
   S.year++;
-  if(!S.mDeck.length)S.mDeck=shuffle(MARKET.slice());
+  if(!S.mDeck.length)S.mDeck=shuffle(MARKET.slice().concat(S.adv&&typeof NEWS_CARDS!=='undefined'?NEWS_CARDS:[]));
   S.mkt=S.mDeck.shift();
   refreshMarket();
   const f=S.mkt.fx;
@@ -2831,6 +2837,7 @@ const FP_DIV={ext:{name:'Extinguishers & emergency lights',cost:0,val:4*K,techs:
 const FP_TECH_WAGE=72*K,FP_TECH_CAP=45,FP_VAN_LEASE=14*K,FP_VAN_BUY=48*K;
 function advOn(){return !!(S&&S.adv)}
 function advInit(){
+  if(!S.newsIn&&typeof NEWS_CARDS!=='undefined'){S.newsIn=1;S.mDeck=shuffle((S.mDeck||[]).concat(NEWS_CARDS))}
   if(!S.mk)S.mk={};Object.keys(ADV_SECTORS).forEach(k=>{if(!S.mk[k])S.mk[k]={px:100,chg:0}});
   P().forEach(p=>{if(p.credit==null)p.credit=680;p.port=p.port||{};p.bonds=p.bonds||[];p.decisions=p.decisions||[];p.advNews=p.advNews||[];
     p.bizzes.forEach(advBizInit)});
@@ -2869,6 +2876,7 @@ function fpIncome(p,b,ts,L){
   // Over capacity: missed inspections cost reputation and contracts.
   if(f.contracts>cap){const miss=f.contracts-cap;f.rep=Math.max(0,f.rep-Math.min(20,miss));const gone=Math.ceil(miss*.4);f.contracts-=gone;f.lost+=gone;
     advNews(p,tf('{0} missed {1} inspections (not enough techs) and lost {2} contracts.',bizName(b),miss,gone));}
+  fpAcctChurn(p,b);
   // Natural churn, lower with good reputation.
   const churn=Math.round(f.contracts*Math.max(.02,.12-f.rep/1000)*ts);if(churn>0){f.contracts-=churn;f.lost+=churn}
 }
@@ -2959,7 +2967,7 @@ const ADV_ACT={
     p.cash-=c;p.actions--;b.ops.trained=1;b.ops.morale=Math.min(100,b.ops.morale+15);if(b.fp)b.fp.rep=Math.min(100,b.fp.rep+5);advNews(p,tf('Ran a training program at {0} ({1}).',bizName(b),fmt(c)))},
   fpSales(pid,bi){const p=turnOf(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b||!b.fp)return;const c=6*K;if(p.cash<c)return;p.cash-=c;p.actions--;const f=b.fp;
     const quotes=20+b.level*6;const win=Math.max(.05,Math.min(.75,.25+ADV_PRICE[f.rate].win/100+(f.rep-50)/250+((b.ops.staff&&b.ops.staff.est)||0)*.08));let n=0;for(let i=0;i<quotes;i++)if(Math.random()<win)n++;
-    f.contracts+=n;f.won+=n;advNews(p,tf('Sales push: sent {0} quotes, won {1} new contracts ({2}% win rate).',quotes,n,Math.round(win*100)))},
+    f.contracts+=n;f.won+=n;fpAcctWin(p,b);advNews(p,tf('Sales push: sent {0} quotes, won {1} new contracts ({2}% win rate).',quotes,n,Math.round(win*100)))},
   fpHire(pid,bi){const p=turnOf(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b||!b.fp)return;const c=8*K;if(p.cash<c)return;p.cash-=c;p.actions--;b.fp.techs++;advNews(p,tf('Hired a technician for {0}.',bizName(b)))},
   fpLay(pid,bi){const p=myTurnP(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b||!b.fp||b.fp.techs<=1)return;b.fp.techs--;b.ops.morale=Math.max(0,b.ops.morale-10);advNews(p,tf('Laid off a technician at {0}.',bizName(b)))},
   fpVan(pid,bi,buy){const p=myTurnP(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b||!b.fp)return;
@@ -3075,6 +3083,27 @@ const DEEP_ACT={
 };
 Object.assign(ACT,DEEP_ACT);
 
+/* ===================== KEY ACCOUNTS, NEWS CARDS (engine) ===================== */
+const FP_ACCOUNTS=[['Prairie Grocers Co-op',14],['Bow Valley Pizza (franchise group)',9],['Chinook Property Management',18],['Foothills School Division',12],['Stampede City Hotels',7],
+  ['Northgate Medical Clinics',6],['Elbow River Condos',10],['Deerfoot Logistics Park',8],['Big Sky Restaurant Group',11],['Peace Country Seniors Living',9],['Calgary Auto Mall',5],['Redstone Self-Storage',6]];
+function fpAcctInit(f){f.accts=f.accts||[];f.lostAccts=f.lostAccts||[]}
+function fpAcctChurn(p,b){const f=b.fp;fpAcctInit(f);if(!f.accts.length)return;const risk=f.contracts>fpCapacity(b)?.35:f.rep<45?.2:.04;
+  if(Math.random()<risk*TS()){const a=f.accts.splice(Math.floor(Math.random()*f.accts.length),1)[0];f.contracts=Math.max(0,f.contracts-a.c);f.lost+=a.c;f.lostAccts.push(a);
+    advNews(p,tf('Key account lost: {0} ({1} sites) left {2}.',a.n,a.c,bizName(b)))}}
+function fpAcctWin(p,b){const f=b.fp;fpAcctInit(f);const used=new Set(P().flatMap(q=>q.bizzes.filter(x=>x.fp).flatMap(x=>(x.fp.accts||[]).concat(x.fp.lostAccts||[]).map(a=>a.n))));
+  const free=FP_ACCOUNTS.filter(a=>!used.has(a[0]));if(!free.length||Math.random()>.3)return;const [n,c]=free[Math.floor(Math.random()*free.length)];f.accts.push({n,c});f.contracts+=c;f.won+=c;
+  advNews(p,tf('Key account signed: {0} moved {1} sites to {2}!',n,c,bizName(b)))}
+function fpMargin(b){const f=b.fp;if(!f||!b.yr||!b.yr.rev)return null;return (b.yr.rev-b.yr.exp)/b.yr.rev}
+ACT.fpWinBack=function(pid,bi,i){const p=turnOf(pid);const b=p&&p.bizzes[bi];if(!advOn()||!b||!b.fp||p.cash<8*K)return;fpAcctInit(b.fp);const a=b.fp.lostAccts[i];if(!a)return;p.cash-=8*K;p.actions--;
+  if(Math.random()<.25+b.fp.rep/200){b.fp.lostAccts.splice(i,1);b.fp.accts.push(a);b.fp.contracts+=a.c;b.fp.won+=a.c;advNews(p,tf('Won back {0} ({1} sites)!',a.n,a.c))}else advNews(p,tf('{0} said no for now. Try again later.',a.n))};
+const NEWS_CARDS=[
+  {name:'📰 Bank of Canada raises rates to 2¾%',lines:['Real headline, Dec 2026','Interest rates +1%','Stocks −3%','Property −3%'],fx:{loan:1,stock:-3,prop:-3},news:1},
+  {name:'📰 Alberta expects $18B budget turnaround',lines:['Real headline, Nov 2026 — oil royalties','Energy revenue +15%','All revenue +3%','Property +3%'],fx:{rev:{energy:1.15,all:1.03},prop:3},news:1},
+  {name:'📰 Oil glut keeps crude near US$58',lines:['Real headline, Dec 2026 — Deloitte forecast','Energy revenue −12%','Stocks −2%'],fx:{rev:{energy:.88},stock:-2},news:1},
+  {name:'📰 Alberta set to lead provinces in growth',lines:['Real headline, Nov 2026','All revenue +6%','Property +4%','Stocks +4%'],fx:{rev:{all:1.06},prop:4,stock:4},news:1},
+  {name:'📰 Business optimism, but investment lags',lines:['Real headline, Nov 2026','Consulting revenue +10%','Construction revenue −5%'],fx:{rev:{consult:1.1,build:.95}},news:1},
+];
+
 /* ===================== AUTOPILOT, NEGOTIATION TABLE, LESSONS (engine) ===================== */
 function autoPlay(p){if(!p||p.turnDone||inPrison(p))return;const wasBot=p.bot,wasD=p.botDiff;p.bot=true;p.botDiff='normal';
   try{advBotTurn(p);botTurn(p)}finally{p.bot=wasBot;if(wasD===undefined)delete p.botDiff;else p.botDiff=wasD;if(!wasBot)delete p.bot}}
@@ -3100,10 +3129,10 @@ function botAnswerOffer(off){const bot=P()[off.to];const d=botDiff(bot);const ow
   const ok=off.kind==='sell'?off.price<=v*need&&bot.cash>off.price*1.3:off.price>=v*need;ACT.nAnswer(bot.id,off.id,ok)}
 /* Lessons: short guided challenges for one player. */
 const LESSONS={
-  cash:{name:'Cash-flow crisis',goal:'End with positive cash and net worth above $400k after 3 years.',rounds:3,
+  cash:{name:'Cash-flow crisis',goal:'After 3 years: positive cash, net worth above $400k, no more contracts than your techs can service, reputation 50+ and under $30k unpaid invoices.',rounds:3,
     setup:p=>{p.cash=20*K;p.licenses=0;p.equipment=0;p.bizzes.push({type:'fire',level:2,customers:[],employees:[],shareholders:[],yr:{rev:0,exp:0},lastProfit:0,startYear:1,
       ops:{price:'budget',quality:2,wages:'low',sat:40,morale:30,bonus:0,hit:0},fp:{contracts:70,techs:1,vans:1,owned:0,div:{ext:1},rate:'budget',rep:40,ar:60*K,collect:0,lost:0,won:0}})},
-    check:p=>p.cash>0&&netWorth(p)>=400*K},
+    check:p=>{const b=p.bizzes.find(x=>x.fp);return p.cash>0&&netWorth(p)>=400*K&&!!b&&b.fp.contracts<=fpCapacity(b)&&b.fp.rep>=50&&b.fp.ar<30*K}},
   grow:{name:'Grow the fire company',goal:'Reach 90 service contracts within 3 years without going over capacity at the end.',rounds:3,
     setup:p=>{p.cash=300*K;p.bizzes.push({type:'fire',level:1,customers:[],employees:[],shareholders:[],yr:{rev:0,exp:0},lastProfit:0,startYear:1})},
     check:p=>{const b=p.bizzes.find(x=>x.fp);return !!b&&b.fp.contracts>=90&&b.fp.contracts<=fpCapacity(b)}},
@@ -4443,6 +4472,9 @@ function advOpsCard(p,b,bi){advBizInit(b);const o=b.ops;const r=advRivals(b);
     ${advRow(t('Service contracts'),f.contracts,tf('capacity {0} with {1} tech(s), {2} van(s) · won {3}, lost {4} so far',cap,f.techs,f.vans,f.won,f.lost))}
     ${f.contracts>cap?`<div class="status" style="border-left:4px solid var(--brick)">${t("Over capacity — hire techs or you will miss inspections and lose contracts.")}</div>`:''}
     ${advRow(t('Average contract value'),fmt(fpContractValue(b))+'/'+t('yr'))}
+    ${fpMargin(b)!=null?advRow(t('Margin last period'),`<b class="${fpMargin(b)<.3?'neg':''}">${Math.round(fpMargin(b)*100)}%</b>`,t('Target 35–40%, never below 30%')):''}
+    ${(f.accts||[]).length?advRow(t('Key accounts'),(f.accts||[]).length,(f.accts||[]).map(a=>esc(a.n)+' ('+a.c+')').join(' · ')):''}
+    ${(f.lostAccts||[]).map((a,i)=>opt(tf('Win back {0}',esc(a.n)),tf('{0} sites · better odds with a strong reputation',a.c),'$8k',`dispatch('fpWinBack',${bi},${i})`,!p.actions||p.cash<8*K)).join('')}
     ${advRow(t('Reputation'),advBar(f.rep))}
     ${advRow(t('Receivables (unpaid invoices)'),fmt(f.ar),f.collect?t('collections push booked'):t('5% goes bad each year unless you run collections'))}
     ${advRow(t('Contract pricing'),advSel('fpr'+bi,f.rate,[['budget',t('Budget — wins more quotes')],['standard',t('Standard')],['premium',t('Premium — higher value, fewer wins')]],`dispatch('advOps',${bi},'fprate',this.value)`))}
@@ -4587,6 +4619,7 @@ function coachTips(p){const tips=[];const nw=netWorth(p),debt=debtOf(p),lc=livin
     if(b.fp&&b.fp.contracts<fpCapacity(b)*.6)tips.push(tf('{0} techs are under-used. Run a sales push to fill their schedules.',bizName(b)));
     if(b.ops.morale<40)tips.push(tf('Morale at {0} is low. Raise wages or run training before people quit.',bizName(b)));
     if(b.ops.sat<40)tips.push(tf('Customers of {0} are unhappy. Better quality or fairer prices will lift revenue.',bizName(b)));
+    if(b.fp&&fpMargin(b)!=null&&fpMargin(b)<.3)tips.push(tf('{0} is running a {1}% margin. Aim for 35–40% (30% minimum): raise contract pricing or fill your techs\' schedules.',bizName(b),Math.round(fpMargin(b)*100)));
     if(b.fp&&b.fp.ar>40*K&&!b.fp.collect)tips.push(tf('{0} has {1} in unpaid invoices. Run a collections push.',bizName(b),fmt(b.fp.ar)))});
   if(S.adv&&p.credit<600)tips.push(t('Your credit score is weak, so loans cost you more. Keep cash positive and debt down to rebuild it.'));
   if(!tips.length)tips.push(t('Solid period: cash covers your costs, debt is under control and your businesses are profitable. Keep reinvesting.'));
