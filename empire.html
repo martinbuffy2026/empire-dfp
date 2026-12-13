@@ -801,7 +801,7 @@ function tline(s){
 }
 
 /* ===================== CONFIG ===================== */
-const VERSION='v37 · DFP team edition';
+const VERSION='v38 · DFP team edition';
 const K=1000,RETIRE=75,MAXBIZ=10,MAXPLAYERS=10;
 const PEER_OPTS={debug:0,config:{iceServers:[
   {urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},
@@ -1609,8 +1609,8 @@ function startYear(){
     // you get the same number of actions either way, keeping both paces balanced.
     if(S.timescale==='month'){
       p.actionBank=(p.actionBank||0)+baseActions*TS()+(S.year===1?3:0);
-      p.actions=Math.floor(p.actionBank+1e-9);
-      p.actionBank-=p.actions;
+      const whole=Math.floor(p.actionBank+1e-9);p.actionBank-=whole;
+      p.actions=Math.max(1,whole);   // always at least one action every round
     }else{
       p.actions=baseActions;
     }
@@ -3334,6 +3334,7 @@ function seasonAwards(){const ps=P();const best=(f,fmtV)=>{let w=null,v=-Infinit
 /* ===================== AUTOPILOT, NEGOTIATION TABLE, LESSONS (engine) ===================== */
 function autoPlay(p){if(!p||p.turnDone||inPrison(p))return;const wasBot=p.bot,wasD=p.botDiff;p.bot=true;p.botDiff='normal';
   try{advBotTurn(p);botTurn(p)}finally{p.bot=wasBot;if(wasD===undefined)delete p.botDiff;else p.botDiff=wasD;if(!wasBot)delete p.bot}}
+ACT.helpUsed=function(pid){const p=P()[pid];if(p){p.helpUses=(p.helpUses||0)+1;p.helpByStage=p.helpByStage||{};const st=helpStage();p.helpByStage[st]=(p.helpByStage[st]||0)+1}};
 ACT.autopilot=function(pid,on){const p=P()[pid];if(p&&!p.bot)p.autopilot=!!on};
 /* Offers between players at any time: buy a business, sell one, or buy a stake. */
 function offerValid(o){const from=P()[o.from],to=P()[o.to];if(!from||!to)return false;const owner=o.kind==='sell'?from:to;const b=owner.bizzes[o.bi];
@@ -4044,7 +4045,7 @@ function act(){
   <div class="card"><div class="row"><span class="l">${p.office?OFFICE[p.office].name:(jobTitleOf(p)||t('No job'))}<small>${p.office?tf('Public office · {0} a year · you cannot also hold a day job',fmt(OFFICE[p.office].pay)):(p.customJob&&p.customJob.pay>0?`${fmt(p.customJob.pay)} ${t("a year before tax")} · ${t("your real job")}`:(p.job?`${fmt(JOBS[p.job].pay)} ${t("a year before tax")}${JOBS[p.job].time?' · '+t("takes one action a year"):''}`:t('No salary. Take a job or live off your businesses.')))}</small></span><span class="v">${p.office?`<button class="pill o" onclick="dispatch('resign')">${t("Resign office")}</button>`:`<button class="pill o" onclick="sheetJob()" ${p.jobChanged?'disabled':''}>${(p.job||p.customJob)?t('Change or quit'):t('Get a job')}</button>`}</span></div>
   ${creditBlocked(p)?`<div class="row"><span class="l neg">No credit until year ${creditBlockedUntil(p)}<small>Bankruptcy in year ${p.bankruptYear}. Lenders will not touch you for four years.</small></span></div>`:''}
   ${p.spare&&p.spare.length&&!p.bizzes.length?`<div class="row"><span class="l">${t("Customers waiting")}<small>${p.spare.map(c=>c.name).join(', ')} — they join your first business</small></span></div>`:''}</div>
-  ${NET.mode==='net'||true?`<button class="btn quiet" style="justify-content:center" onclick="nextMovesSheet()">🧭 ${t('What should I do now?')}</button>`:''}
+  ${S.help!=='off'?`<button class="btn quiet" style="justify-content:center" onclick="nextMovesSheet()">🧭 ${t(helpStage()===2?'Need a hint?':helpStage()===0?'Advisor (off)':'What should I do now?')}</button>`:''}
   ${S.adv?`<button class="btn primary" style="justify-content:center" onclick="_adv=true;_advTab=(actor().decisions||[]).length?'news':'ops';render()">⚙ ${t('Advanced management')}${(p.decisions||[]).length?' · '+tf('{0} decision(s) waiting',p.decisions.length):''}</button>`:''}
   ${bizPanel(p)}
   ${actionsPanel(p)}
@@ -5015,7 +5016,15 @@ function nextMoves(p){const out=[];const add=(icon,txt,why)=>{if(out.length<4)ou
   if(p.bizzes.length&&p.actions&&p.cash>250*K)add('⬆️',t('Grow: upgrade a business or add a second one'),t('You have spare cash and actions. Businesses usually beat leaving cash idle.'));
   if(!out.length)add('✅',p.actions?t('You are in good shape'):t('Tap Done to end your turn'),p.actions?t('Use leftover actions to grow, or end your turn.'):t('Nothing urgent — income and events happen between turns.'));
   return out}
-function nextMovesSheet(){const p=actor();sheet('🧭 '+t('What should I do now?'),nextMoves(p).map(([i,a,w])=>`<div class="row" style="display:block"><b>${i} ${esc(a)}</b><br><span class="small">${esc(w)}</span></div>`).join('')+`<p class="small muted">${t('Tap ❓ at the top for the glossary, or replay the tour from the dashboard.')}</p>`)}
+function helpStage(){const m=S.help||'always';if(m==='off')return 0;if(m==='always'||S.lesson)return 1;const f=(S.year-1)/Math.max(1,S.rounds);return f<1/3?1:f<2/3?2:0}
+const HELP_HINTS=[[/licence|equipment|Launch/i,'Look at what you need before you can launch a business.'],[/technician/i,'Compare your contracts with your capacity.'],[/van/i,'Count your vans against your technicians.'],
+ [/sales push/i,'Are your technicians fully booked?'],[/collections/i,'Check how much customers still owe you.'],[/Bid on projects/i,'How full is your construction backlog?'],[/cook/i,'Can your kitchen keep up with demand?'],
+ [/morale/i,'How happy is your staff?'],[/decisions/i,'Is anything waiting for your answer in Events?'],[/cash/i,'Look at your cash outlook and last period\'s books.'],[/loan/i,'Can you afford what you want to do next?'],[/Grow/i,'You have spare cash and actions — what would grow your net worth?'],[/Done|good shape|prison/i,'Is there anything left worth an action?']];
+function nextMovesSheet(){const p=actor();const st=helpStage();if(NET.mode==='net'&&window.acct&&acct.helpPing)acct.helpPing();
+  if(!st){sheet('🧭 '+t('You are on your own now'),`<p>${t('The advisor is switched off for this part of the game. Use what you have learned: check capacity, cash, staff and your books, then decide.')}</p><p class="small muted">${t('Tap ❓ at the top for the glossary.')}</p>`);return}
+  if(st===2){sheet('🧭 '+t('Hints only'),`<p class="small">${t('The advisor is fading out so you learn to spot these yourself. Here is where to look — work out the move, then check the answer.')}</p>`+nextMoves(p).map(([i,a,w],k)=>{const h=(HELP_HINTS.find(([r])=>r.test(a))||[0,'Look over your businesses and cash.'])[1];
+      return `<div class="row" style="display:block">🔎 ${esc(t(h))}<br><a href="#" class="small" onclick="this.nextElementSibling.style.display='block';this.remove();return false">${t('Show the answer')}</a><span class="small" style="display:none"><b>${i} ${esc(a)}</b> — ${esc(w)}</span></div>`}).join(''));return}
+  sheet('🧭 '+t('What should I do now?'),(S.help==='fade'?`<p class="small muted">${t('Training mode: this advisor gives full answers for the first third of the game, then hints only, then switches off.')}</p>`:'')+nextMoves(p).map(([i,a,w])=>`<div class="row" style="display:block"><b>${i} ${esc(a)}</b><br><span class="small">${esc(w)}</span></div>`).join('')+`<p class="small muted">${t('Tap ❓ at the top for the glossary, or replay the tour from the dashboard.')}</p>`)}
 /* Guided tour (coach marks) */
 const TOUR=[
   [()=>document.querySelector('#app h2, #app .small'),'👋 '+'Welcome! This quick tour shows you around. You can replay it any time from the dashboard.'],
