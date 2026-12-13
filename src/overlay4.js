@@ -6,7 +6,7 @@ if(location.protocol!=='file:'){(function(){
   async function call(p,body){try{const r=await fetch(p,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined,credentials:'same-origin'});
     const j=await r.json().catch(()=>({error:'Server error'}));if(r.status===401&&A.user){A.user=null;A.gid=null;S=null;VIEW='home';render()}return j}catch(e){return{error:t('Cannot reach the game server.')}}}
   const val=id=>{const e=document.getElementById(id);return e?e.value:''};
-  const left=ms=>{if(!ms)return'';const d=ms-Date.now();if(d<=60e3)return t('under a minute');const h=d/36e5;return h>=48?Math.round(h/24)+' '+t('days'):h>=1?Math.round(h)+' h':Math.round(d/6e4)+' min'};
+  const left=ms=>{if(!ms)return'';const d=ms-Date.now();if(d<=60e3)return Math.max(1,Math.ceil(d/1000))+' '+t('seconds');const h=d/36e5;return h>=48?Math.round(h/24)+' '+t('days'):h>=1?Math.round(h)+' h':Math.round(d/6e4)+' min'};
   const btnS='min-height:0;padding:10px;justify-content:center';
   // ---- actions available from onclick
   window.acct={
@@ -62,7 +62,7 @@ if(location.protocol!=='file:'){(function(){
   window.toast=(msg)=>{let d=document.getElementById('toast');if(!d){d=document.createElement('div');d.id='toast';d.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:90%;background:#222;color:#fff;border-left:4px solid var(--gold);padding:10px 14px;border-radius:8px;z-index:9999;font-size:14px;box-shadow:0 4px 16px #0008';document.body.appendChild(d)}d.textContent=msg;d.style.display='block';clearTimeout(window._tt);window._tt=setTimeout(()=>d.style.display='none',4500)};
   dispatch=function(fn,...args){A.lastAct=Date.now();if(fn==='restart'){acct.back();return}if(!A.gid||A.busy)return;A.busy=true;try{closeSheet()}catch(e){}
     const before=JSON.stringify(S);call('/api/games/'+A.gid+'/act',{fn,args}).then(async()=>{last='';await poll();A.busy=false;
-      if(!QUIET[fn]&&JSON.stringify(S)===before)toast(t("That didn't go through — check your cash, actions, minimum amount or requirements."));render()}).catch(()=>{A.busy=false})};
+      if(!QUIET[fn]&&JSON.stringify(S)===before){const bad=args.find(a=>typeof a==='number'&&(!isFinite(a)||a<=0));const me=S.players[NET.pid];toast(bad!==undefined?t('Enter a positive number.'):me&&me.actions===0&&!/^(adv|d|r|fun|n)/.test(fn)?t('You have no actions left this turn.'):t("That didn't go through — check your cash, actions, minimum amount or requirements."))}render()}).catch(()=>{A.busy=false})};
   let last='';
   async function poll(){if(!A.gid)return;const id=A.gid;const r=await call('/api/games/'+id+'/state');if(A.gid!==id)return;
     if(r.error){A.msg=r.error;A.gid=null;S=null;VIEW='home';render();return}
