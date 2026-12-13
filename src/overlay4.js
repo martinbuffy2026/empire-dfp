@@ -70,7 +70,8 @@ if(location.protocol!=='file:'){(function(){
     const me0=S&&S.players&&S.players[r.pid],me1=r.S.players[r.pid];
     if(me0&&me1&&A.gidShown===id){const d=me1.cash-me0.cash;if(Math.abs(d)>=10000)setTimeout(()=>floatMoney(d),50);const n0=(me0.advNews||[])[0],n1=(me1.advNews||[])[0];if(n1&&n1!==n0&&/won|Achievement|JACKPOT|champion|Key account signed|breakthrough|level \d+!/i.test(n1))setTimeout(confetti,100)}
     if(r.S.screen==='final'&&A.gidShown===id&&S&&S.screen!=='final')setTimeout(confetti,200);A.gidShown=id;
-    S=r.S;VIEW='game';if(!document.querySelector('.sheet-bg'))render();}
+    S=r.S;VIEW='game';if(!document.querySelector('.sheet-bg'))render();
+    if(S.screen==='act'&&!_adv&&!_arena&&_tour<0&&!(()=>{try{return localStorage.getItem('empire_tour_done')}catch(e){return 1}})())setTimeout(tourStart,600);}
   setInterval(()=>{if(A.gid&&!document.hidden)poll()},3000);
   setInterval(()=>{if(!A.gid&&A.user&&VIEW==='home'&&!document.hidden&&!document.activeElement?.matches('input,select'))acct.loadGames()},60000);
   const brand=`<p class="muted">${t("Start it. Build it. Sell it. Own it.")}</p><h1>EMPIRE</h1><p class="muted">${t("DFP Business Challenge")}</p>`;
@@ -140,11 +141,12 @@ if(location.protocol!=='file:'){(function(){
       <div class="grid2" style="grid-template-columns:repeat(${Math.min(4,tabs.length)},1fr);margin:6px 0 14px">${tabs.map(([k,l])=>`<button class="btn ${A.tab===k?'':'quiet'}" style="${btnS}" onclick="acct.tab('${k}')">${l}</button>`).join('')}</div>${msg()}
       ${A.rep?reportView():A.tab==='learn'?`<div class="card" style="text-align:left"><h3>${t("Practice lessons")}</h3><p class="small muted">${t("Short solo challenges in Advanced mode. They move on as soon as you are ready and don't count toward the league.")}</p>${Object.entries(A.lessons||{}).map(([k,l])=>opt(t(l.name),t(l.goal),'',`acct.lesson('${k}')`,false)).join('')}</div>`
       :A.tab==='league'?exportBtn()+`<div class="card" style="text-align:left"><h3>${t("League table")}</h3><p class="small muted">${t("Points from finished games: 10 for 1st, 6, 4, 2, 1.")}</p>${(A.leagueRows||[]).map((r,i)=>`<div class="row"><span class="l">${i+1}. ${esc(r.name)}<small>${tf('{0} games · {1} wins',r.games,r.wins)}</small></span><span class="v"><b>${r.points}</b></span></div>`).join('')||`<p class="small muted">${t("No finished games yet.")}</p>`}</div>`
-      :A.tab==='games'?(A.games.length?mine.map(gameRow).join('')+(others.length?`<h3 style="text-align:left">${adm?t('Other and finished games'):t('Finished games')}</h3>`+others.map(gameRow).join(''):'')
+      :A.tab==='games'?((A.user.career&&A.user.career.games)?'':`<div class="card" style="text-align:left;border-left:4px solid var(--gold)"><h3>👋 ${t("New here?")}</h3><p class="small">${t("1) Read How to play (2 minutes). 2) Try the Guided first game under Practice. 3) Open your team game — a short tour will show you around.")}</p><div class="grid2"><button class="btn primary" style="${btnS}" onclick="_tut=0;VIEW='tutorial';render()">📘 ${t("How to play")}</button><button class="btn quiet" style="${btnS}" onclick="acct.lesson('guide')">🧭 ${t("Guided game")}</button></div></div>`)+(A.games.length?mine.map(gameRow).join('')+(others.length?`<h3 style="text-align:left">${adm?t('Other and finished games'):t('Finished games')}</h3>`+others.map(gameRow).join(''):'')
         :`<div class="status">${adm?t("No games yet. Add your team under Team, then start one under New game."):t("You're not in any games yet. Your manager will add you.")}</div>`)
       :A.tab==='new'?(setTimeout(()=>acct.est(),0),adminCreate()):A.tab==='team'?adminUsers():profileCard()}
       ${window._bip?`<button class="btn quiet" onclick="acct.install()">📲 ${t("Install EMPIRE on this device")}</button>`:(/iphone|ipad/i.test(navigator.userAgent)&&!navigator.standalone?`<p class="small muted">📲 ${t("On iPhone: tap Share, then Add to Home Screen to install EMPIRE as an app.")}</p>`:'')}
-      <button class="btn ghost" onclick="_tut=0;VIEW='tutorial';render()">${t("How to play — tutorial")}</button><p class="small muted" style="opacity:.5">${VERSION}</p></div>`)};
+      <div class="grid2"><button class="btn quiet" onclick="_tut=0;VIEW='tutorial';render()">📘 ${t("How to play")}</button><button class="btn quiet" onclick="try{localStorage.removeItem('empire_tour_done')}catch(e){};A.msg=t('The tour will start next time you open a game on your turn.');render()">🧭 ${t("Replay the tour")}</button></div>
+      <p class="small muted" style="opacity:.5">${VERSION}</p></div>`)};
   lobby=function(){VIEW='home';home()};
   window.alertNote=(icon,msg)=>{window._arenaMsg=icon+' '+msg;render()};
   function reportView(){const r=A.rep;const ago=ms=>!ms?t('not seen'):Date.now()-ms<6e4?t('online'):Math.round((Date.now()-ms)/36e5)+' h ago';
