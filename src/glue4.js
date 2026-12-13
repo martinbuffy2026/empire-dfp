@@ -7,6 +7,7 @@ const HOSTONLY={advance:1,countVotes:1,renegotiateDone:1};
 const BLOCKED={restart:1};
 const PACES={fast:{label:'Fast test',turnH:1,phaseH:0.5},standard:{label:'Standard',turnH:24,phaseH:12},relaxed:{label:'Relaxed',turnH:48,phaseH:24},slow:{label:'Slow',turnH:72,phaseH:36}};
 const H=3600e3;
+const CLOCKS={'day-month':{label:'1 real day = 1 game month',ts:'month',roundH:24},'half-month':{label:'12 real hours = 1 game month',ts:'month',roundH:12},'week-year':{label:'1 real week = 1 game year',ts:'year',roundH:168},'day-year':{label:'1 real day = 1 game year',ts:'year',roundH:24},'hour-month':{label:'1 real hour = 1 game month (for testing)',ts:'month',roundH:1},custom:{label:'Custom',ts:null,roundH:null}};
 
 // ---------- storage: everything kept in memory, written through to Postgres (or a JSON file locally) ----------
 const mem={user:new Map(),session:new Map(),game:new Map()};
@@ -92,7 +93,7 @@ function withGame(g,fn){
 }
 function autoStep(g){
   withGame(g,S=>{const A=G.ACT;
-    if(S.screen==='act'&&S.simul){S.players.filter(p=>!p.turnDone).map(p=>p.id).forEach(id=>{S._cur=id;A.endTurn(id)});delete S._cur}
+    if(S.screen==='act'&&S.simul){let pend=S.players.filter(p=>!p.turnDone).map(p=>p.id);if(!pend.length){S.players[0].turnDone=false;pend=[0]}pend.forEach(id=>{S._cur=id;A.endTurn(id)});delete S._cur}
     else if(S.screen==='act'){const a=S.players[(S.first+S.turn)%S.players.length];A.endTurn(a.id)}
     else if(S.screen==='election')A.countVotes(0);
     else if(S.screen==='renegotiate')A.renegotiateDone(0);
@@ -108,7 +109,7 @@ setInterval(tick,60e3);
 function pidIn(g,u){return u?g.players.findIndex(p=>p.uid===u.id):-1}
 function gameCard(g,u){const me=pidIn(g,u);const s=g.sum||{};
   return{id:g.id,name:g.name,status:g.status,players:g.players.map(p=>p.name),you:me,year:s.year,rounds:s.rounds,timescale:s.timescale,screen:s.screen,
-    actor:s.actor,actorName:s.actor>=0?g.players[s.actor]?.name:'',yourTurn:me>=0&&(s.actor===me||(s.simul&&(s.pending||[]).includes(me))),simul:!!s.simul,pendingNames:(s.pending||[]).map(i=>g.players[i]&&g.players[i].name),deadline:g.deadline,pace:g.cfg.pace,
+    actor:s.actor,actorName:s.actor>=0?g.players[s.actor]?.name:'',yourTurn:me>=0&&(s.actor===me||(s.simul&&(s.pending||[]).includes(me))),simul:!!s.simul,pendingNames:(s.pending||[]).map(i=>g.players[i]&&g.players[i].name),deadline:g.deadline,clock:g.cfg.clockLabel||g.cfg.pace,mode:g.cfg.mode||'basic',early:g.cfg.early!==false,
     needsReady:me>=0&&s.screen!=='act'&&s.screen!=='final'&&!(g.ready||{})[me],created:g.created}}
 
 // ---------- http ----------
@@ -164,15 +165,15 @@ const server=http.createServer(async(req,res)=>{try{
     save('user',x.id);json(res,{ok:true});return}
   // --- games
   if(P==='/api/games'&&M==='GET'){const list=[...mem.game.values()].filter(g=>me.isAdmin||pidIn(g,me)>=0).sort((a,b)=>b.created-a.created).map(g=>gameCard(g,me));
-    json(res,{games:list,paces:PACES});return}
+    json(res,{games:list,clocks:CLOCKS});return}
   if(P==='/api/games'&&M==='POST'){if(!me.isAdmin){json(res,{error:'Only an admin can create games.'},403);return}
     const uids=[...new Set((Array.isArray(b.uids)?b.uids:[]).map(Number))].filter(id=>mem.user.has(id)).slice(0,10);
     if(uids.length<1){json(res,{error:'Pick at least one player.'});return}
-    const pace=PACES[b.pace]?b.pace:'standard';const players=uids.map(id=>{const x=mem.user.get(id);return{uid:id,name:x.name,age:x.age||0}});
-    const ts=b.timescale==='month'?'month':'year';const r=Math.round(+b.rounds||0);
-    G.newGame(players.map(p=>p.name),players.map(p=>p.age),r>0?r:0,0,[],ts);G.getS().simul=b.simul!==false;
+    const clk=CLOCKS[b.clock]?b.clock:'day-month';let roundH=CLOCKS[clk].roundH;if(clk==='custom')roundH=Math.max(.25,Math.min(24*60,+b.roundH||24));const players=uids.map(id=>{const x=mem.user.get(id);return{uid:id,name:x.name,age:x.age||0}});
+    const ts=CLOCKS[clk].ts||(b.timescale==='month'?'month':'year');const r=Math.round(+b.rounds||0);
+    G.newGame(players.map(p=>p.name),players.map(p=>p.age),r>0?r:0,0,[],ts);G.getS().simul=b.simul!==false;G.getS().adv=b.mode==='advanced';
     const id=nextId(mem.game);const g={id,name:String(b.name||'').trim().slice(0,40)||('Game '+id),status:'active',created:Date.now(),createdBy:me.id,players,
-      cfg:{pace,turnH:PACES[pace].turnH,phaseH:PACES[pace].phaseH},S:G.dumpS(),ready:{},deadline:0};
+      cfg:{clock:clk,clockLabel:clk==='custom'?('1 game '+ts+' every '+roundH+' real hours'):CLOCKS[clk].label,roundH,turnH:roundH*.6,phaseH:roundH*.1,early:b.early!==false,mode:b.mode==='advanced'?'advanced':'basic'},S:G.dumpS(),ready:{},deadline:0};
     mem.game.set(id,g);withGame(g,()=>{});json(res,{game:gameCard(g,me)});return}
   m=/^\/api\/games\/(\d+)\/(state|act|ready|advance|delete)$/.exec(P);
   if(m){const g=mem.game.get(+m[1]);const pid=g?pidIn(g,me):-1;
@@ -188,9 +189,10 @@ const server=http.createServer(async(req,res)=>{try{
     if(op==='advance'){if(!me.isAdmin){json(res,{error:'Admins only.'},403);return}if(g.status==='active')autoStep(g);json(res,{game:gameCard(g,me)});return}
     if(g.status!=='active'||pid<0){json(res,{ok:false});return}
     if(op==='ready'){g.ready=g.ready||{};g.ready[pid]=true;save('game',g.id);
-      if(g.sum.screen!=='act'&&g.players.every((_,i)=>g.ready[i]))autoStep(g);json(res,{ok:true});return}
+      if(g.cfg.early!==false&&g.sum.screen!=='act'&&g.players.every((_,i)=>g.ready[i]))autoStep(g);json(res,{ok:true});return}
     if(op==='act'){const fn=String(b.fn||'');if(!G.ACT[fn]||BLOCKED[fn]){json(res,{ok:false});return}
       let apid=pid;if(HOSTONLY[fn]){if(!me.isAdmin){json(res,{ok:false});return}apid=0}
+      if(fn==='endTurn'&&g.cfg.early===false&&g.sum.simul&&g.sum.screen==='act'&&g.sum.pending.length===1&&g.sum.pending[0]===pid){G.loadS(g.S);const S=G.getS();S.players[pid].turnDone=true;g.S=G.dumpS();summarize(g);save('game',g.id);json(res,{ok:true});return}
       withGame(g,S=>{if(S.simul&&!HOSTONLY[fn])S._cur=apid;try{G.ACT[fn](apid,...(Array.isArray(b.args)?b.args.slice(0,8):[]))}finally{delete S._cur}});json(res,{ok:true});return}
   }
   json(res,{error:'Not found'},404);

@@ -15,7 +15,7 @@ if(location.protocol!=='file:'){(function(){
     async logout(){await call('/api/logout',{});A.user=null;A.gid=null;S=null;render();},
     async changePw(){const r=await call('/api/password',{old:val('opw'),password:val('npw')});A.msg=r.error||t('Password updated.');if(r.user)A.user=r.user;render();},
     async profile(){const r=await call('/api/profile',{name:val('pn'),age:+val('pa')||0,notify:!!document.getElementById('pnt')?.checked});A.msg=r.error||t('Profile saved.');if(r.user)A.user=r.user;render();},
-    async loadGames(){const r=await call('/api/games');if(!r.error){A.games=r.games;A.paces=r.paces}if(A.user&&A.user.isAdmin&&!A.users){const u=await call('/api/users');if(u.users)A.users=u.users}VIEW='home';render();},
+    async loadGames(){const r=await call('/api/games');if(!r.error){A.games=r.games;A.clocks=r.clocks}if(A.user&&A.user.isAdmin&&!A.users){const u=await call('/api/users');if(u.users)A.users=u.users}VIEW='home';render();},
     async loadUsers(){const u=await call('/api/users');if(u.users)A.users=u.users;render();},
     tab(x){A.tab=x;A.msg='';render();},
     async addUser(){const r=await call('/api/users',{email:val('ue'),name:val('un'),age:+val('ua')||0,password:val('up'),isAdmin:document.getElementById('uadm').checked});
@@ -23,13 +23,17 @@ if(location.protocol!=='file:'){(function(){
     async reset(id,name){const p=prompt(tf('New temporary password for {0} (8+ characters):',name));if(!p)return;const r=await call('/api/users/'+id+'/reset',{password:p});A.msg=r.error||t('Password reset. They will choose a new one when they sign in.');render();},
     async remove(id,name){if(!confirm(tf('Remove {0}\'s account? Their past games stay.',name)))return;const r=await call('/api/users/'+id+'/remove',{});A.msg=r.error||t('Account removed.');await acct.loadUsers();},
     toggle(id){A.pick[id]=!A.pick[id];},
+    est(){const c=(A.clocks||{})[val('gc')];if(!c)return;const cus=val('gc')==='custom';document.getElementById('gcx').style.display=cus?'':'none';
+      const hrsR=cus?(+val('gh')||24):c.roundH,unit=cus?val('gt'):c.ts,n=+val('gr')||0;const days=n*hrsR/24;
+      document.getElementById('grl').textContent=t(unit==='month'?'Game length (months)':'Game length (years)');
+      document.getElementById('gest').textContent=tf('{0} game {1} · about {2} in real life',n,t(unit==='month'?'months':'years'),days>=60?Math.round(days/30.4)+' '+t('months'):days>=2?Math.round(days)+' '+t('days'):Math.round(days*24)+' h');},
     async create(){const uids=Object.keys(A.pick).filter(k=>A.pick[k]).map(Number);
-      const r=await call('/api/games',{name:val('gn'),uids,pace:val('gp'),rounds:+val('gr')||0,timescale:val('gt'),simul:val('gs')!=='seq'});
+      const r=await call('/api/games',{name:val('gn'),uids,clock:val('gc'),roundH:+val('gh')||24,mode:val('gm'),early:document.getElementById('ge').checked,rounds:+val('gr')||0,timescale:val('gt'),simul:val('gs')!=='seq'});
       if(r.error){A.msg=r.error;render();return}A.pick={};A.tab='games';A.msg=t('Game created and started.');await acct.loadGames();},
     async advance(id){await call('/api/games/'+id+'/advance',{});await acct.loadGames();},
     async del(id,name){if(!confirm(tf('Delete the game "{0}"? This cannot be undone.',name)))return;await call('/api/games/'+id+'/delete',{});await acct.loadGames();},
-    open(id){A.gid=id;last='';_debrief=false;_balance=false;_standings=false;poll();},
-    back(){A.gid=null;S=null;VIEW='home';acct.loadGames();},
+    open(id){A.gid=id;last='';_adv=false;_debrief=false;_balance=false;_standings=false;poll();},
+    back(){A.gid=null;S=null;_adv=false;VIEW='home';acct.loadGames();},
     async ready(){if(!A.gid)return;await call('/api/games/'+A.gid+'/ready',{});poll();},
   };
   dispatch=function(fn,...args){if(fn==='restart'){acct.back();return}if(!A.gid)return;call('/api/games/'+A.gid+'/act',{fn,args}).then(poll);};
@@ -46,7 +50,7 @@ if(location.protocol!=='file:'){(function(){
   function gameRow(g){const done=g.status==='done';const you=g.you>=0;
     const st=done?t('Finished'):g.yourTurn?`<b style="color:var(--gold)">${t("Your turn!")}</b>`:g.needsReady?`<b style="color:var(--gold)">${t("Your input needed")}</b>`:g.actorName?tf("Waiting on {0}",esc(g.actorName)):(g.pendingNames&&g.pendingNames.length)?tf("Waiting on {0}",esc(g.pendingNames.join(', '))):t("In progress");
     return `<div class="card" style="text-align:left"><div class="row"><span class="l"><b>${esc(g.name)}</b></span><span class="v muted small">${g.year?`${t(g.timescale==='month'?'Month':'Year')} ${g.year} ${t("of")} ${g.rounds}`:''}</span></div>
-      <div class="small muted">${esc(g.players.join(', '))}</div>
+      <div class="small muted">${esc(g.players.join(', '))}</div><div class="small muted">${g.mode==='advanced'?t('Advanced'):t('Basic')}${g.clock?' · '+esc(t(g.clock)):''}</div>
       <div class="row"><span class="l">${st}</span><span class="v small muted">${!done&&g.deadline?t('auto-continues in')+' '+left(g.deadline):''}</span></div>
       ${you?`<button class="btn primary" style="${btnS}" onclick="acct.open(${g.id})">${done?t("See results"):t("Open game")}</button>`:''}
       ${A.user.isAdmin&&!done?`<div class="grid2" style="margin-top:6px"><button class="btn quiet" style="${btnS}" onclick="acct.advance(${g.id})">${t("Advance now")}</button><button class="btn quiet" style="${btnS}" onclick="acct.del(${g.id},'${esc(g.name).replace(/'/g,'')}')">${t("Delete")}</button></div>`
@@ -55,10 +59,14 @@ if(location.protocol!=='file:'){(function(){
     return `<div class="card" style="text-align:left"><h3>${t("New game")}</h3>
       <label class="small">${t("Game name")}</label><input id="gn" maxlength="40" placeholder="${t("e.g. Sales team — Winter 2027")}">
       <label class="small">${t("Players")}</label>${us.map(u=>`<label class="row" style="cursor:pointer"><span class="l"><input type="checkbox" style="width:auto;margin:0 8px 0 0" ${A.pick[u.id]?'checked':''} onchange="acct.toggle(${u.id})">${esc(u.name)}</span><span class="v small muted">${esc(u.email)}</span></label>`).join('')}
-      <label class="small">${t("Pace")}</label><select id="gp">${Object.entries(A.paces).map(([k,p])=>`<option value="${k}" ${k==='standard'?'selected':''}>${t(p.label)} — ${p.turnH} h ${t("per turn")}, ${p.phaseH} h ${t("per phase")}</option>`).join('')}</select>
-      <label class="small">${t("Turns")}</label><select id="gs"><option value="sim">${t("Everyone plays at the same time (recommended)")}</option><option value="seq">${t("One player after another")}</option></select><label class="small">${t("Time scale")}</label><select id="gt"><option value="year">${t("By year")}</option><option value="month">${t("By month")}</option></select>
-      <label class="small">${t("Number of rounds (years, or months)")}</label><input id="gr" type="number" min="1" max="960" placeholder="${sug||20}">
-      <p class="small muted">${t("Standard pace with everyone playing at once: each round gives all players 24 h, and shared phases last up to 12 h. A year takes about 2–3 days, so a 50-year game runs about 4 months. Everything moves on early once everyone is done.")}</p>
+      <label class="small">${t("Game mode")}</label><select id="gm"><option value="advanced">${t("Advanced — operations, fire protection, markets, events, rivalry")}</option><option value="basic">${t("Basic — the classic game")}</option></select>
+      <label class="small">${t("Game clock")}</label><select id="gc" onchange="acct.est()">${Object.entries(A.clocks||{}).map(([k,c])=>`<option value="${k}" ${k==='day-month'?'selected':''}>${t(c.label)}</option>`).join('')}</select>
+      <div id="gcx" style="display:none"><div class="grid2"><div><label class="small">${t("Real hours per round")}</label><input id="gh" type="number" min="0.25" step="0.25" value="24" oninput="acct.est()"></div><div><label class="small">${t("Each round is a game")}</label><select id="gt" onchange="acct.est()"><option value="month">${t("month")}</option><option value="year">${t("year")}</option></select></div></div></div>
+      <label class="small">${t("Turns")}</label><select id="gs"><option value="sim">${t("Everyone plays at the same time (recommended)")}</option><option value="seq">${t("One player after another")}</option></select>
+      <label class="small" id="grl">${t("Game length (rounds)")}</label><input id="gr" type="number" min="1" max="960" value="180" oninput="acct.est()">
+      <label class="row" style="cursor:pointer"><span class="l"><input id="ge" type="checkbox" checked style="width:auto;margin:0 8px 0 0">${t("Move on early when everyone is done (otherwise the clock is followed exactly)")}</span></label>
+      <div class="status" id="gest"></div>
+      <p class="small muted">${t("Example: 1 real day = 1 game month for 180 months is a 15-year game that runs about 6 months in real life. Players get 60% of each round for their moves; the rest is shared phases (market, books, trading, year-end).")}</p>
       <button class="btn primary" onclick="acct.create()">${t("Create and start")}</button></div>`}
   function adminUsers(){const us=A.users||[];return `<div class="card" style="text-align:left"><h3>${t("Team accounts")}</h3>
       ${us.map(u=>`<div class="row"><span class="l">${esc(u.name)}${u.isAdmin?' <span class="small muted">admin</span>':''}<br><span class="small muted">${esc(u.email)}${u.mustChange?' · '+t('temp password'):''}</span></span><span class="v"><button class="btn quiet" style="${btnS};display:inline-flex;width:auto" onclick="acct.reset(${u.id},'${esc(u.name).replace(/'/g,'')}')">${t("Reset")}</button>${u.id!==A.user.id?` <button class="btn quiet" style="${btnS};display:inline-flex;width:auto" onclick="acct.remove(${u.id},'${esc(u.name).replace(/'/g,'')}')">${t("Remove")}</button>`:''}</span></div>`).join('')}</div>
@@ -91,7 +99,7 @@ if(location.protocol!=='file:'){(function(){
       <div class="grid2" style="grid-template-columns:repeat(${tabs.length},1fr);margin:6px 0 14px">${tabs.map(([k,l])=>`<button class="btn ${A.tab===k?'':'quiet'}" style="${btnS}" onclick="acct.tab('${k}')">${l}</button>`).join('')}</div>${msg()}
       ${A.tab==='games'?(A.games.length?mine.map(gameRow).join('')+(others.length?`<h3 style="text-align:left">${adm?t('Other and finished games'):t('Finished games')}</h3>`+others.map(gameRow).join(''):'')
         :`<div class="status">${adm?t("No games yet. Add your team under Team, then start one under New game."):t("You're not in any games yet. Your manager will add you.")}</div>`)
-      :A.tab==='new'?adminCreate():A.tab==='team'?adminUsers():profileCard()}
+      :A.tab==='new'?(setTimeout(()=>acct.est(),0),adminCreate()):A.tab==='team'?adminUsers():profileCard()}
       <button class="btn ghost" onclick="_tut=0;VIEW='tutorial';render()">${t("How to play — tutorial")}</button><p class="small muted" style="opacity:.5">${VERSION}</p></div>`)};
   lobby=function(){VIEW='home';home()};
   const _actor=actor;actor=function(){if(S&&S.simul&&NET.pid!=null&&P()[NET.pid])return P()[NET.pid];return _actor()};
