@@ -69,7 +69,9 @@ function daily(u){const today=dayOf(Date.now());if(u.lastDay===today)return;cons
   const bonus=Math.min(15*K_,2*K_*u.streak);for(const g of mem.game.values()){if(g.status!=='active'||g.lesson||!g.cfg||g.cfg.mode!=='advanced')continue;const pid=pidIn(g,u);if(pid<0)continue;
     withGame(g,S=>{S.players[pid].cash+=bonus;(S.players[pid].advNews=S.players[pid].advNews||[]).unshift('Daily login bonus: $'+Math.round(bonus/1000)+'k (streak '+u.streak+')')})}}
 const K_=1000;
-function arenaTick(g,now){if(g.status!=='active'||g.paused||g.lesson||!g.cfg||g.cfg.mode!=='advanced')return;
+let REAL_RATE=null;async function fetchRate(){try{const r=await fetch('https://www.bankofcanada.ca/valet/observations/V39079/json?recent=1');const j=await r.json();const v=parseFloat(j.observations[0].V39079.v);if(v>0)REAL_RATE=v}catch(e){}}
+setTimeout(fetchRate,5000);setInterval(fetchRate,12*H);
+function arenaTick(g,now){if(REAL_RATE!=null&&g.status==='active'&&g.cfg&&g.cfg.mode==='advanced'&&g.realRate!==REAL_RATE){g.realRate=REAL_RATE;withGame(g,S=>{S.realRate=REAL_RATE})}if(g.status!=='active'||g.paused||g.lesson||!g.cfg||g.cfg.mode!=='advanced')return;
   if(g.flash&&g.flash.until<now){g.flash=null;save('game',g.id)}
   if(!g.flash&&Math.random()<1/(16*60)){G.loadS(g.S);g.flash={deal:G.funDealMake(),until:now+2*H};save('game',g.id);sendTeams('⚡ EMPIRE — '+g.name+': flash deal! A level '+g.flash.deal.level+' '+g.flash.deal.name+' for $'+Math.round(g.flash.deal.price/1000)+'k. First to grab it in the next 2 hours wins.')}
   if(g.auction&&g.auction.until<now){const a=g.auction;g.auction=null;withGame(g,()=>{G.funAuctionSettle(a)})}
@@ -217,7 +219,7 @@ const server=http.createServer(async(req,res)=>{try{
   if(P==='/api/games'&&M==='POST'){if(!me.isAdmin){json(res,{error:'Only an admin can create games.'},403);return}
     const uids=[...new Set((Array.isArray(b.uids)?b.uids:[]).map(Number))].filter(id=>mem.user.has(id)).slice(0,10);
     if(uids.length<1){json(res,{error:'Pick at least one human player.'});return}
-    const clk=CLOCKS[b.clock]?b.clock:'day-month';let roundH=CLOCKS[clk].roundH;if(clk==='custom')roundH=Math.max(.25,Math.min(24*60,+b.roundH||24));const players=uids.map(id=>{const x=mem.user.get(id);return{uid:id,name:x.name,age:x.age||0}});
+    const clk=CLOCKS[b.clock]?b.clock:'day-month';let roundH=CLOCKS[clk].roundH;if(clk==='custom')roundH=Math.max(.02,Math.min(24*60,+b.roundH||24));const players=uids.map(id=>{const x=mem.user.get(id);return{uid:id,name:x.name,age:x.age||0}});
     const bots=(Array.isArray(b.bots)?b.bots:[]).filter(x=>['easy','normal','hard'].includes(x)).slice(0,Math.max(0,10-players.length));
     const used=new Set(players.map(p=>p.name.toLowerCase()));const pool=G.BOT_NAMES.filter(n=>!used.has(n.toLowerCase()));
     bots.forEach((d,i)=>players.push({uid:null,bot:true,diff:d,name:pool[i%pool.length]||('Bot '+(i+1)),age:30+Math.floor(Math.random()*20),style:G.STYLE_KEYS[i%G.STYLE_KEYS.length]}));
