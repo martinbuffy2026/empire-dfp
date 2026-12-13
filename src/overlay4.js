@@ -32,7 +32,7 @@ if(location.protocol!=='file:'){(function(){
       if(r.error){A.msg=r.error;render();return}A.pick={};A.tab='games';A.msg=t('Game created and started.');await acct.loadGames();},
     async advance(id){await call('/api/games/'+id+'/advance',{});await acct.loadGames();},
     async del(id,name){if(!confirm(tf('Delete the game "{0}"? This cannot be undone.',name)))return;await call('/api/games/'+id+'/delete',{});await acct.loadGames();},
-    open(id){A.chatOpen=false;A.rep=null;_charts=false;_offers=false;_gloss=false;_arena=false;A.gid=id;last='';_adv=false;_debrief=false;_balance=false;_standings=false;poll();},
+    open(id){A.chatOpen=false;A.rep=null;A.gidShown=null;_charts=false;_offers=false;_gloss=false;_arena=false;_city=false;A.gid=id;last='';_adv=false;_debrief=false;_balance=false;_standings=false;poll();},
     back(){A.gid=null;S=null;_adv=false;VIEW='home';acct.loadGames();},
     chat(o){A.chatOpen=o;if(o)try{localStorage.setItem('empire_chat_'+A.gid,String((A.meta&&A.meta.chat||[]).length?A.meta.chat[A.meta.chat.length-1].t:0))}catch(e){}render();},
     async send(){const v=(window._chatDraft||'').trim();if(!v||!A.gid)return;window._chatDraft='';await call('/api/games/'+A.gid+'/chat',{text:v});last='';poll();},
@@ -67,6 +67,9 @@ if(location.protocol!=='file:'){(function(){
     if(r.error){A.msg=r.error;A.gid=null;S=null;VIEW='home';render();return}
     NET.pid=r.pid;NET.host=r.admin?r.pid:-1;NET.online=r.online||[];A.meta=r;A.chat=r.chat||[];
     const sig=JSON.stringify([r.S,r.ready,r.deadline,r.online,r.status,A.chatOpen?r.chat:(r.chat||[]).length,r.flash,r.auction,r.boxReady,r.streak]);if(sig===last)return;last=sig;
+    const me0=S&&S.players&&S.players[r.pid],me1=r.S.players[r.pid];
+    if(me0&&me1&&A.gidShown===id){const d=me1.cash-me0.cash;if(Math.abs(d)>=10000)setTimeout(()=>floatMoney(d),50);const n0=(me0.advNews||[])[0],n1=(me1.advNews||[])[0];if(n1&&n1!==n0&&/won|Achievement|JACKPOT|champion|Key account signed|breakthrough|level \d+!/i.test(n1))setTimeout(confetti,100)}
+    if(r.S.screen==='final'&&A.gidShown===id&&S&&S.screen!=='final')setTimeout(confetti,200);A.gidShown=id;
     S=r.S;VIEW='game';if(!document.querySelector('.sheet-bg'))render();}
   setInterval(()=>{if(A.gid&&!document.hidden)poll()},3000);
   setInterval(()=>{if(!A.gid&&A.user&&VIEW==='home'&&!document.hidden&&!document.activeElement?.matches('input,select'))acct.loadGames()},60000);
@@ -166,7 +169,7 @@ if(location.protocol!=='file:'){(function(){
   const _tl=turnLabel;turnLabel=function(){return S&&S.simul?t('Everyone plays'):_tl()};
   const _act=act;act=function(){const me=S&&S.simul&&P()[NET.pid];if(me&&me.turnDone){el(`${topbar(turnLabel())}<h2>${t('Turn submitted')}</h2><div class="card" style="text-align:left">${P().map(p=>`<div class="row"><span class="l">${esc(p.name)}</span><span class="v">${p.turnDone?'✓ '+t('done'):t('still playing')}</span></div>`).join('')}</div><button class="btn quiet" onclick="_standings=true;render()">${t('Standings')}</button><button class="btn quiet" onclick="acct.back()">${t('Back to my games')}</button>`);return}_act()};
   const _tb=topbar;topbar=function(ph){const m=A.meta;if(!m||!S)return _tb(ph);
-    const dots=P().map(p=>`<span title="${esc(p.name)}${p.bot?'':NET.online[p.id]?' (online)':''}" style="margin:0 3px;opacity:${p.bot||NET.online[p.id]?1:.45}">${p.logo?esc(p.logo):`<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${p.color||'var(--gold)'}"></span>`}</span>`).join('');
+    const dots=P().map(p=>`<span style="margin:0 2px;opacity:${p.bot||NET.online[p.id]?1:.45}">${avatar(p,20)}</span>`).join('');
     let bar='';const dl=m.status==='active'&&m.deadline?left(m.deadline):'';
     if(S.screen==='act'&&S.simul){const n=P().filter(p=>p.turnDone).length;bar=P()[NET.pid].turnDone?tf("You're done ✓ — {0} of {1} finished. The round closes when everyone is done or in {2}.",n,P().length,dl):tf("Everyone plays this round at the same time. {0} of {1} done · closes in {2}.",n,P().length,dl);}
     else if(S.screen==='act'){const a=actor();bar=a.id===NET.pid?tf("Your turn — it ends automatically in {0}.",dl):tf("{0}'s turn — auto-ends in {1}.",esc(a.name),dl);}
