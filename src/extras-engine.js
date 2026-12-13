@@ -25,3 +25,31 @@ function quizDue(){return S&&S.screen==='close'&&(S.year%Math.max(1,Math.round(r
 function quizFor(p){return QUIZ[(S.year*7+p.id*3+(S.seedQ||0))%QUIZ.length]}
 ACT.quiz=function(pid,ans){const p=P()[pid];if(!p||!quizDue()||p.quizY===S.year)return;const q=quizFor(p);p.quizY=S.year;p.quizN=(p.quizN||0)+1;
   if(+ans===q.a){p.cash+=5*K;p.quizOK=(p.quizOK||0)+1;p.quizLast=1;log(tf('{0} aced the coaching question (+{1}).',p.name,fmt(5*K)))}else p.quizLast=0;};
+/* ===================== HOSTED BOTS ===================== */
+function advBotTurn(p){if(!advOn())return;advInit();const d=botDiff(p);const rnd=Math.random;
+  (p.decisions||[]).slice().forEach(dd=>{const i=p.decisions.indexOf(dd);let c=dd.def;
+    if(d!=='easy'){if(dd.kind==='expand')c=p.cash>dd.amt*2?0:1;else if(dd.kind==='union')c=0;else if(dd.kind==='tender')c=0;else if(dd.kind==='buyout')c=(d==='normal'&&rnd()<.3)?0:1;else if(dd.kind==='pricewar')c=d==='hard'?0:1;}
+    else c=rnd()<.5?0:1;ACT.advDecide(p.id,i,c)});
+  p.bizzes.forEach((b,bi)=>{advBizInit(b);const o=b.ops;
+    if(d==='easy'){if(rnd()<.3)ACT.advOps(p.id,bi,'quality',1+Math.floor(rnd()*5));if(rnd()<.2)ACT.advOps(p.id,bi,'price',['budget','standard','premium'][Math.floor(rnd()*3)]);}
+    else{ACT.advOps(p.id,bi,'quality',d==='hard'?4:3+(o.sat<50?1:0));ACT.advOps(p.id,bi,'wages',o.morale<(d==='hard'?60:45)?'high':'market');
+      if(d==='hard')ACT.advOps(p.id,bi,'price',advShare(b)<1?'budget':(o.sat>70?'premium':'standard'));
+      if(o.morale<40&&p.actions>0)ACT.advTrain(p.id,bi);}
+    if(b.fp){const f=b.fp,cap=fpCapacity(b);
+      if(f.vans<f.techs)ACT.fpVan(p.id,bi,d==='hard'&&p.cash>FP_VAN_BUY*3);
+      if(d!=='easy'&&f.ar>30*K)ACT.fpCollect(p.id,bi);
+      if(f.contracts>cap*.95&&p.actions>0&&p.cash>FP_TECH_WAGE)ACT.fpHire(p.id,bi);
+      else if(f.contracts<cap*.85&&p.actions>0&&(d!=='easy'||rnd()<.5))ACT.fpSales(p.id,bi);
+      if(d==='hard'&&p.actions>0){const k=Object.keys(FP_DIV).find(k=>!f.div[k]&&p.cash>FP_DIV[k].cost*3&&f.techs>=FP_DIV[k].techs);if(k)ACT.fpDiv(p.id,bi,k)}}
+  });
+  if(d==='hard'){if(!p.holdco&&p.cash>150*K)ACT.advHoldco(p.id);const spare=p.cash-botReserve(p)*1.5;if(spare>100*K){ACT.advBuy(p.id,'index',Math.floor(spare*.3/S.mk.index.px));ACT.advBond(p.id,'gov',Math.round(spare*.2/10000)*10000)}}
+  else if(d==='normal'){const spare=p.cash-botReserve(p)*2;if(spare>150*K)ACT.advBuy(p.id,'index',Math.floor(spare*.2/S.mk.index.px))}
+}
+function botPass(){if(!S)return false;let ch=false;
+  if(S.screen==='election')P().forEach(p=>{if(p.bot&&!inPrison(p)&&S.votes[p.id]==null){botVote(p);ch=true}});
+  if(S.screen==='renegotiate')P().forEach(pp=>{if(pp.bot)pp.bizzes.forEach((b,i)=>{if(canRenegotiate(b)){ACT.renegotiate(pp.id,i);ch=true}})});
+  if(S.screen==='act'){
+    if(S.simul){P().forEach(p=>{if(p.bot&&!p.turnDone){S._cur=p.id;if(!inPrison(p)){advBotTurn(p);botTurn(p)}ACT.endTurn(p.id);ch=true}});delete S._cur}
+    else{let g=0;while(S.screen==='act'&&actor().bot&&g++<20){const p=actor();if(!inPrison(p)){advBotTurn(p);botTurn(p)}ACT.endTurn(p.id);ch=true}}}
+  if(S.screen==='trade'&&S.trade){const c=S.trade.bid?S.trade.seller:S.trade.buyer;if(P()[c]&&P()[c].bot){botAnswerTrade();ch=true}}
+  return ch}

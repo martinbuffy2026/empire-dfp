@@ -28,7 +28,7 @@ if(location.protocol!=='file:'){(function(){
       document.getElementById('grl').textContent=t(unit==='month'?'Game length (months)':'Game length (years)');
       document.getElementById('gest').textContent=tf('{0} game {1} · about {2} in real life',n,t(unit==='month'?'months':'years'),days>=60?Math.round(days/30.4)+' '+t('months'):days>=2?Math.round(days)+' '+t('days'):Math.round(days*24)+' h');},
     async create(){const uids=Object.keys(A.pick).filter(k=>A.pick[k]).map(Number);
-      const r=await call('/api/games',{name:val('gn'),uids,clock:val('gc'),roundH:+val('gh')||24,mode:val('gm'),early:document.getElementById('ge').checked,rounds:+val('gr')||0,timescale:val('gt'),simul:val('gs')!=='seq'});
+      const r=await call('/api/games',{name:val('gn'),uids,clock:val('gc'),roundH:+val('gh')||24,mode:val('gm'),bots:[...Array(+val('be')||0).fill('easy'),...Array(+val('bn')||0).fill('normal'),...Array(+val('bh')||0).fill('hard')],early:document.getElementById('ge').checked,rounds:+val('gr')||0,timescale:val('gt'),simul:val('gs')!=='seq'});
       if(r.error){A.msg=r.error;render();return}A.pick={};A.tab='games';A.msg=t('Game created and started.');await acct.loadGames();},
     async advance(id){await call('/api/games/'+id+'/advance',{});await acct.loadGames();},
     async del(id,name){if(!confirm(tf('Delete the game "{0}"? This cannot be undone.',name)))return;await call('/api/games/'+id+'/delete',{});await acct.loadGames();},
@@ -63,6 +63,8 @@ if(location.protocol!=='file:'){(function(){
     return `<div class="card" style="text-align:left"><h3>${t("New game")}</h3>
       <label class="small">${t("Game name")}</label><input id="gn" maxlength="40" placeholder="${t("e.g. Sales team — Winter 2027")}">
       <label class="small">${t("Players")}</label>${us.map(u=>`<label class="row" style="cursor:pointer"><span class="l"><input type="checkbox" style="width:auto;margin:0 8px 0 0" ${A.pick[u.id]?'checked':''} onchange="acct.toggle(${u.id})">${esc(u.name)}</span><span class="v small muted">${esc(u.email)}</span></label>`).join('')}
+      <label class="small">${t("Computer opponents (bots)")}</label><div class="grid2" style="grid-template-columns:repeat(3,1fr)">${[['be','Easy'],['bn','Normal'],['bh','Ruthless']].map(([id,l])=>`<div><span class="small muted">${t(l)}</span><input id="${id}" type="number" min="0" max="9" value="0" style="margin:0"></div>`).join('')}</div>
+      <p class="small muted">${t("Bots play their turns instantly. Easy bots make mistakes; Normal play a solid game; Ruthless bots optimise everything and get a disclosed 43% revenue edge.")}</p>
       <label class="small">${t("Game mode")}</label><select id="gm"><option value="advanced">${t("Advanced — operations, fire protection, markets, events, rivalry")}</option><option value="basic">${t("Basic — the classic game")}</option></select>
       <label class="small">${t("Game clock")}</label><select id="gc" onchange="acct.est()">${Object.entries(A.clocks||{}).map(([k,c])=>`<option value="${k}" ${k==='day-month'?'selected':''}>${t(c.label)}</option>`).join('')}</select>
       <div id="gcx" style="display:none"><div class="grid2"><div><label class="small">${t("Real hours per round")}</label><input id="gh" type="number" min="0.25" step="0.25" value="24" oninput="acct.est()"></div><div><label class="small">${t("Each round is a game")}</label><select id="gt" onchange="acct.est()"><option value="month">${t("month")}</option><option value="year">${t("year")}</option></select></div></div></div>

@@ -79,12 +79,13 @@ const noteFail=ip=>{const f=fails.get(ip);if(!f||Date.now()-f.t>15*60e3)fails.se
 // ---------- games ----------
 const seen={};// gameId -> {pid:lastSeen}
 function summarize(g){G.loadS(g.S);const S=G.getS();const n=S.players.length;const a=S.players[(S.first+S.turn)%n];
-  const simAct=S.simul&&S.screen==='act';g.sum={screen:S.screen,year:S.year,rounds:S.rounds,timescale:S.timescale||'year',simul:!!S.simul,actor:S.screen==='act'&&a&&!S.simul?a.id:-1,pending:simAct?S.players.filter(p=>!p.turnDone).map(p=>p.id):[],
+  const simAct=S.simul&&S.screen==='act';g.sum={screen:S.screen,year:S.year,rounds:S.rounds,timescale:S.timescale||'year',simul:!!S.simul,actor:S.screen==='act'&&a&&!S.simul?a.id:-1,pending:simAct?S.players.filter(p=>!p.turnDone&&!p.bot).map(p=>p.id):[],
     board:S.players.map(p=>({name:p.name,nw:G.netWorth(p)})).sort((x,y)=>y.nw-x.nw)};}
 function stepKey(S){return S.year+'|'+S.screen+'|'+(S.screen==='act'?S.turn:'')}
 function withGame(g,fn){
   G.loadS(g.S);const before=stepKey(G.getS());
   try{fn(G.getS())}catch(e){console.error('game',g.id,'action error',e.message)}
+  try{for(let i=0;i<8;i++){if(!G.getS()||!G.botPass())break}}catch(e){console.error('game',g.id,'bot error',e.message)}
   const S=G.getS();if(!S)return;g.S=G.dumpS();
   const key=stepKey(S);
   const changed=key!==before||!g.deadline;if(changed){g.ready={};g.stage=key;g.deadline=Date.now()+H*(S.screen==='act'?g.cfg.turnH:g.cfg.phaseH)}
@@ -115,7 +116,7 @@ function digest(g){if(g.status!=='active'||!g.sum||!g.sum.board)return;const now
 setInterval(tick,60e3);
 function pidIn(g,u){return u?g.players.findIndex(p=>p.uid===u.id):-1}
 function gameCard(g,u){const me=pidIn(g,u);const s=g.sum||{};
-  return{id:g.id,name:g.name,status:g.status,players:g.players.map(p=>p.name),you:me,year:s.year,rounds:s.rounds,timescale:s.timescale,screen:s.screen,
+  return{id:g.id,name:g.name,status:g.status,players:g.players.map(p=>p.bot?'🤖 '+p.name+' ('+({easy:'Easy',normal:'Normal',hard:'Ruthless'}[p.diff])+')':p.name),you:me,year:s.year,rounds:s.rounds,timescale:s.timescale,screen:s.screen,
     actor:s.actor,actorName:s.actor>=0?g.players[s.actor]?.name:'',yourTurn:me>=0&&(s.actor===me||(s.simul&&(s.pending||[]).includes(me))),simul:!!s.simul,pendingNames:(s.pending||[]).map(i=>g.players[i]&&g.players[i].name),deadline:g.deadline,clock:g.cfg.clockLabel||g.cfg.pace,mode:g.cfg.mode||'basic',early:g.cfg.early!==false,
     board:s.board||[],chatN:(g.chat||[]).length,needsReady:me>=0&&s.screen!=='act'&&s.screen!=='final'&&!(g.ready||{})[me],created:g.created}}
 
@@ -178,10 +179,13 @@ const server=http.createServer(async(req,res)=>{try{
     json(res,{games:list,clocks:CLOCKS});return}
   if(P==='/api/games'&&M==='POST'){if(!me.isAdmin){json(res,{error:'Only an admin can create games.'},403);return}
     const uids=[...new Set((Array.isArray(b.uids)?b.uids:[]).map(Number))].filter(id=>mem.user.has(id)).slice(0,10);
-    if(uids.length<1){json(res,{error:'Pick at least one player.'});return}
+    if(uids.length<1){json(res,{error:'Pick at least one human player.'});return}
     const clk=CLOCKS[b.clock]?b.clock:'day-month';let roundH=CLOCKS[clk].roundH;if(clk==='custom')roundH=Math.max(.25,Math.min(24*60,+b.roundH||24));const players=uids.map(id=>{const x=mem.user.get(id);return{uid:id,name:x.name,age:x.age||0}});
+    const bots=(Array.isArray(b.bots)?b.bots:[]).filter(x=>['easy','normal','hard'].includes(x)).slice(0,Math.max(0,10-players.length));
+    const used=new Set(players.map(p=>p.name.toLowerCase()));const pool=G.BOT_NAMES.filter(n=>!used.has(n.toLowerCase()));
+    bots.forEach((d,i)=>players.push({uid:null,bot:true,diff:d,name:pool[i%pool.length]||('Bot '+(i+1)),age:30+Math.floor(Math.random()*20),style:G.STYLE_KEYS[i%G.STYLE_KEYS.length]}));
     const ts=CLOCKS[clk].ts||(b.timescale==='month'?'month':'year');const r=Math.round(+b.rounds||0);
-    G.newGame(players.map(p=>p.name),players.map(p=>p.age),r>0?r:0,0,[],ts);G.getS().simul=b.simul!==false;G.getS().adv=b.mode==='advanced';
+    G.newGame(players.map(p=>p.name),players.map(p=>p.age),r>0?r:0,0,[],ts);G.getS().simul=b.simul!==false;players.forEach((pl,i)=>{if(pl.bot){const q=G.getS().players[i];q.bot=true;q.botDiff=pl.diff;q.botStyle=pl.style}});G.getS().adv=b.mode==='advanced';
     const id=nextId(mem.game);const g={id,name:String(b.name||'').trim().slice(0,40)||('Game '+id),status:'active',created:Date.now(),createdBy:me.id,players,
       cfg:{clock:clk,clockLabel:clk==='custom'?('1 game '+ts+' every '+roundH+' real hours'):CLOCKS[clk].label,roundH,turnH:roundH*.6,phaseH:roundH*.1,early:b.early!==false,mode:b.mode==='advanced'?'advanced':'basic'},S:G.dumpS(),ready:{},deadline:0};
     mem.game.set(id,g);withGame(g,()=>{});json(res,{game:gameCard(g,me)});return}
@@ -200,7 +204,7 @@ const server=http.createServer(async(req,res)=>{try{
     if(g.status!=='active'||pid<0){json(res,{ok:false});return}
     if(op==='chat'){const txt=String(b.text||'').trim().slice(0,500);if(!txt||pid<0){json(res,{ok:false});return}g.chat=g.chat||[];g.chat.push({t:Date.now(),pid,name:g.players[pid].name,text:txt});if(g.chat.length>300)g.chat.splice(0,g.chat.length-300);save('game',g.id);json(res,{ok:true});return}
     if(op==='ready'){g.ready=g.ready||{};g.ready[pid]=true;save('game',g.id);
-      if(g.cfg.early!==false&&g.sum.screen!=='act'&&g.players.every((_,i)=>g.ready[i]))autoStep(g);json(res,{ok:true});return}
+      if(g.cfg.early!==false&&g.sum.screen!=='act'&&g.players.every((pl,i)=>pl.bot||g.ready[i]))autoStep(g);json(res,{ok:true});return}
     if(op==='act'){const fn=String(b.fn||'');if(!G.ACT[fn]||BLOCKED[fn]){json(res,{ok:false});return}
       let apid=pid;if(HOSTONLY[fn]){if(!me.isAdmin){json(res,{ok:false});return}apid=0}
       if(fn==='endTurn'&&g.cfg.early===false&&g.sum.simul&&g.sum.screen==='act'&&g.sum.pending.length===1&&g.sum.pending[0]===pid){G.loadS(g.S);const S=G.getS();S.players[pid].turnDone=true;g.S=G.dumpS();summarize(g);save('game',g.id);json(res,{ok:true});return}
