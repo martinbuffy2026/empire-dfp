@@ -1498,7 +1498,7 @@ function liquidate(p){
   }
 }
 
-function actor(){return P()[(S.first+S.turn)%P().length]}
+function actor(){if(S.simul&&S._cur!=null&&P()[S._cur])return P()[S._cur];return P()[(S.first+S.turn)%P().length]}
 function closeYear(){
   const f=fx();
   P().forEach(p=>{
@@ -1588,8 +1588,8 @@ const ACT={
   advance(pid){
     if(!isHost())return;
     if(S.screen==='market')runIncome();
-    else if(S.screen==='ledger'){if(renegotiationDue()){S.screen='renegotiate';}else{S.turn=0;S.screen='act';}}
-    else if(S.screen==='renegotiate'){S.turn=0;S.screen='act';}
+    else if(S.screen==='ledger'){if(renegotiationDue()){S.screen='renegotiate';}else{S.turn=0;S.screen='act';P().forEach(x=>x.turnDone=false);}}
+    else if(S.screen==='renegotiate'){S.turn=0;S.screen='act';P().forEach(x=>x.turnDone=false);}
     else if(S.screen==='trade')closeYear();
     else if(S.screen==='close')startYear();
   },
@@ -1733,7 +1733,7 @@ const ACT={
     log(tf('{0} renegotiated supplier fees for {1}.',p.name,bizName(b)));
     if(!p.bot)note(pid,t('Supplier deal done'),tf('{0} now pays {1}% less for its cost of goods, permanently.',bizName(b),Math.round(b.supplierDeal*100)));
   },
-  renegotiateDone(pid){ if(!isHost()||S.screen!=='renegotiate')return; S.screen='act'; S.turn=0; },
+  renegotiateDone(pid){ if(!isHost()||S.screen!=='renegotiate')return; S.screen='act'; S.turn=0; P().forEach(x=>x.turnDone=false); },
   rename(pid,bidx,name){
     const p=P()[pid];if(!p||!p.bizzes[bidx])return;
     const clean=String(name||'').trim().slice(0,28);
@@ -1741,6 +1741,7 @@ const ACT={
     if(clean)log(tf('{0} renamed a business to "{1}".',p.name,clean));
   },
   endTurn(pid){
+    if(S.simul){const q=P()[pid];if(S.screen!=='act'||!q||q.turnDone)return;q.turnDone=true;if(P().every(x=>x.turnDone)){P().forEach(x=>x.turnDone=false);S.screen='trade';S.trade=null}return}
     if(S.screen!=='act'||P()[pid]!==actor())return;
     S.turn++;if(S.turn>=P().length){S.screen='trade';S.trade=null}
   },

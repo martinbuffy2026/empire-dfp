@@ -6,7 +6,7 @@ const js=html.split('<script>')[1].split('</script>')[0];
 const pre=js.slice(0,js.indexOf(MARK));
 // ---- ENGINE: game logic only, host-only checks become "pid 0" (server maps the real host to 0)
 let ENGINE=pre.replace(/!isHost\(\)/g,'(pid!==0)')+
- "\nvar EMPIRE_API={newGame,suggestedRounds,ACT,getS:()=>S,setS:v=>{S=v},loadS:s=>{S=JSON.parse(s)},dumpS:()=>JSON.stringify(S)};\n";
+ "\nvar EMPIRE_API={newGame,suggestedRounds,ACT,getS:()=>S,setS:v=>{S=v},netWorth,loadS:s=>{S=JSON.parse(s)},dumpS:()=>JSON.stringify(S)};\n";
 // ---- CLIENT: full game + networked overlay
 let CLIENT=html
  .replace("const isHost=()=>NET.pid===0||NET.mode==='local';",

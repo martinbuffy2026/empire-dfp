@@ -34,10 +34,36 @@ async function initStore(){
 const save=(kind,id)=>backend.put(kind,id,mem[kind].get(id));
 const nextId=m=>Math.max(0,...m.keys())+1;
 
+// ---------- alerts: email (Resend) and Microsoft Teams (workflow webhook) ----------
+const PUBLIC_URL=(process.env.PUBLIC_URL||process.env.RENDER_EXTERNAL_URL||'').replace(/\/$/,'');
+const hrs=ms=>{const h=ms/H;return h>=48?Math.round(h/24)+' days':h>=1?Math.round(h)+' h':Math.max(1,Math.round(ms/6e4))+' min'};
+async function sendEmail(to,subject,text){const k=process.env.RESEND_API_KEY;if(!k||!to)return;
+  try{const r=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+k,'Content-Type':'application/json'},
+    body:JSON.stringify({from:process.env.MAIL_FROM||'EMPIRE <onboarding@resend.dev>',to:[to],subject,text:text+(PUBLIC_URL?'\n\nPlay: '+PUBLIC_URL:'')+'\n\n(Turn off these emails under Profile in the game.)'})});
+    if(!r.ok)console.error('email failed',r.status,(await r.text()).slice(0,200))}catch(e){console.error('email error',e.message)}}
+async function sendTeams(text){const u=process.env.TEAMS_WEBHOOK_URL;if(!u)return;const full=text+(PUBLIC_URL?' — '+PUBLIC_URL:'');
+  try{const r=await fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'message',text:full,attachments:[{contentType:'application/vnd.microsoft.card.adaptive',content:{type:'AdaptiveCard',version:'1.4',body:[{type:'TextBlock',text:full,wrap:true}]}}]})});
+    if(!r.ok)console.error('teams failed',r.status)}catch(e){console.error('teams error',e.message)}}
+function mailPlayers(g,ids,subject,text){ids.forEach(i=>{const pl=g.players[i];const u=pl&&mem.user.get(pl.uid);if(u&&!u.disabled&&u.notify!==false)sendEmail(u.email,subject,text.replace('{name}',pl.name))})}
+function notifyStep(g,S){const per=S.timescale==='month'?'Month':'Year';const left=hrs(g.deadline-Date.now());
+  if(S.screen==='act'){
+    if(S.simul){mailPlayers(g,S.players.map(p=>p.id),'EMPIRE: your move in '+g.name,'Hi {name}, '+per+' '+S.year+' of '+g.name+' is open. Everyone plays at the same time — you have '+left+' to take your turn.');
+      sendTeams('🔥 EMPIRE — '+g.name+': '+per+' '+S.year+' is open. Everyone has '+left+' to play.');}
+    else{const a=S.players[(S.first+S.turn)%S.players.length];mailPlayers(g,[a.id],'EMPIRE: your turn in '+g.name,'Hi {name}, it is your turn in '+g.name+' ('+per+' '+S.year+'). You have '+left+'.');
+      sendTeams('🔥 EMPIRE — '+g.name+': '+a.name+"'s turn ("+per+' '+S.year+'), '+left+' to play.');}}
+  else if(S.screen==='final'){const w=S.players.slice().sort((a,b)=>G.netWorth(b)-G.netWorth(a))[0];
+    mailPlayers(g,S.players.map(p=>p.id),'EMPIRE: '+g.name+' is over','Hi {name}, '+g.name+' has finished. '+(w?w.name+' wins.':'')+' Open the game to see the final standings and what drove each result.');
+    sendTeams('🏆 EMPIRE — '+g.name+' is over. '+(w?w.name+' wins!':''));}}
+function remind(g){if(!g.sum||g.sum.screen!=='act'||!g.deadline||g.status!=='active')return;const key=g.stage;if(g.reminded===key)return;
+  const left=g.deadline-Date.now();if(left>Math.min(6*H,g.cfg.turnH*H*0.25))return;g.reminded=key;save('game',g.id);
+  const ids=g.sum.simul?g.sum.pending:[g.sum.actor].filter(i=>i>=0);if(!ids.length)return;
+  mailPlayers(g,ids,'EMPIRE: '+hrs(left)+' left in '+g.name,'Hi {name}, your turn in '+g.name+' ends in '+hrs(left)+'. If you do not play, it ends automatically.');
+  sendTeams('⏰ EMPIRE — '+g.name+': still waiting on '+ids.map(i=>g.players[i].name).join(', ')+' — '+hrs(left)+' left.');}
+
 // ---------- accounts ----------
 const hashPw=(pw,salt=crypto.randomBytes(16).toString('hex'))=>salt+':'+crypto.scryptSync(String(pw),salt,64).toString('hex');
 function checkPw(pw,stored){const[salt,h]=String(stored||'').split(':');if(!salt||!h)return false;const a=Buffer.from(h,'hex'),b=crypto.scryptSync(String(pw),salt,64);return a.length===b.length&&crypto.timingSafeEqual(a,b)}
-const pub=u=>u&&{id:u.id,email:u.email,name:u.name,age:u.age||0,isAdmin:!!u.isAdmin,mustChange:!!u.mustChange};
+const pub=u=>u&&{id:u.id,email:u.email,name:u.name,age:u.age||0,isAdmin:!!u.isAdmin,mustChange:!!u.mustChange,notify:u.notify!==false};
 const findEmail=e=>[...mem.user.values()].find(u=>u.email===String(e||'').toLowerCase().trim());
 const validPw=p=>typeof p==='string'&&p.length>=8&&p.length<=200;
 function cookieOf(req){const m=/(?:^|;\s*)sid=([a-f0-9]{64})/.exec(req.headers.cookie||'');return m?m[1]:null}
@@ -52,7 +78,7 @@ const noteFail=ip=>{const f=fails.get(ip);if(!f||Date.now()-f.t>15*60e3)fails.se
 // ---------- games ----------
 const seen={};// gameId -> {pid:lastSeen}
 function summarize(g){G.loadS(g.S);const S=G.getS();const n=S.players.length;const a=S.players[(S.first+S.turn)%n];
-  g.sum={screen:S.screen,year:S.year,rounds:S.rounds,timescale:S.timescale||'year',actor:S.screen==='act'&&a?a.id:-1,
+  const simAct=S.simul&&S.screen==='act';g.sum={screen:S.screen,year:S.year,rounds:S.rounds,timescale:S.timescale||'year',simul:!!S.simul,actor:S.screen==='act'&&a&&!S.simul?a.id:-1,pending:simAct?S.players.filter(p=>!p.turnDone).map(p=>p.id):[],
     leader:S.players.slice().sort((x,y)=>(y.score||0)-(x.score||0))[0]?.name||''};}
 function stepKey(S){return S.year+'|'+S.screen+'|'+(S.screen==='act'?S.turn:'')}
 function withGame(g,fn){
@@ -60,13 +86,14 @@ function withGame(g,fn){
   try{fn(G.getS())}catch(e){console.error('game',g.id,'action error',e.message)}
   const S=G.getS();if(!S)return;g.S=G.dumpS();
   const key=stepKey(S);
-  if(key!==before||!g.deadline){g.ready={};g.deadline=Date.now()+H*(S.screen==='act'?g.cfg.turnH:g.cfg.phaseH)}
+  const changed=key!==before||!g.deadline;if(changed){g.ready={};g.stage=key;g.deadline=Date.now()+H*(S.screen==='act'?g.cfg.turnH:g.cfg.phaseH)}
   if(S.screen==='final'){g.status='done';g.deadline=0}
-  g.updated=Date.now();summarize(g);save('game',g.id);
+  g.updated=Date.now();summarize(g);save('game',g.id);if(changed&&(S.screen==='act'||S.screen==='final'))notifyStep(g,S);
 }
 function autoStep(g){
   withGame(g,S=>{const A=G.ACT;
-    if(S.screen==='act'){const a=S.players[(S.first+S.turn)%S.players.length];A.endTurn(a.id)}
+    if(S.screen==='act'&&S.simul){S.players.filter(p=>!p.turnDone).map(p=>p.id).forEach(id=>{S._cur=id;A.endTurn(id)});delete S._cur}
+    else if(S.screen==='act'){const a=S.players[(S.first+S.turn)%S.players.length];A.endTurn(a.id)}
     else if(S.screen==='election')A.countVotes(0);
     else if(S.screen==='renegotiate')A.renegotiateDone(0);
     else if(S.screen!=='final')A.advance(0);
@@ -75,12 +102,13 @@ function autoStep(g){
 function tick(){const now=Date.now();
   for(const g of mem.game.values())if(g.status==='active'&&g.deadline&&now>=g.deadline){const k=g.sum&&g.sum.screen+g.sum.year+g.sum.actor;autoStep(g);
     if(g.status==='active'&&g.deadline<=now)g.deadline=now+H*g.cfg.phaseH;// never spin on a stuck step
-  }}
+  }
+  for(const g of mem.game.values())remind(g);}
 setInterval(tick,60e3);
 function pidIn(g,u){return u?g.players.findIndex(p=>p.uid===u.id):-1}
 function gameCard(g,u){const me=pidIn(g,u);const s=g.sum||{};
   return{id:g.id,name:g.name,status:g.status,players:g.players.map(p=>p.name),you:me,year:s.year,rounds:s.rounds,timescale:s.timescale,screen:s.screen,
-    actor:s.actor,actorName:s.actor>=0?g.players[s.actor]?.name:'',yourTurn:me>=0&&s.actor===me,deadline:g.deadline,pace:g.cfg.pace,
+    actor:s.actor,actorName:s.actor>=0?g.players[s.actor]?.name:'',yourTurn:me>=0&&(s.actor===me||(s.simul&&(s.pending||[]).includes(me))),simul:!!s.simul,pendingNames:(s.pending||[]).map(i=>g.players[i]&&g.players[i].name),deadline:g.deadline,pace:g.cfg.pace,
     needsReady:me>=0&&s.screen!=='act'&&s.screen!=='final'&&!(g.ready||{})[me],created:g.created}}
 
 // ---------- http ----------
@@ -116,7 +144,7 @@ const server=http.createServer(async(req,res)=>{try{
     if(!me.mustChange&&!checkPw(b.old,me.hash)){json(res,{error:'Your current password is incorrect.'});return}
     if(!validPw(b.password)){json(res,{error:'New password must be at least 8 characters.'});return}
     me.hash=hashPw(b.password);me.mustChange=false;save('user',me.id);json(res,{user:pub(me)});return}
-  if(P==='/api/profile'&&M==='POST'){const nm=String(b.name||'').trim().slice(0,20);if(nm)me.name=nm;const a=Math.round(+b.age||0);if(a===0||(a>=5&&a<=99))me.age=a;save('user',me.id);json(res,{user:pub(me)});return}
+  if(P==='/api/profile'&&M==='POST'){const nm=String(b.name||'').trim().slice(0,20);if(nm)me.name=nm;const a=Math.round(+b.age||0);if(a===0||(a>=5&&a<=99))me.age=a;if(typeof b.notify==='boolean')me.notify=b.notify;save('user',me.id);json(res,{user:pub(me)});return}
   // --- admin: users
   if(P==='/api/users'&&M==='GET'){if(!me.isAdmin){json(res,{error:'Admins only.'},403);return}
     json(res,{users:[...mem.user.values()].filter(x=>!x.disabled).map(pub)});return}
@@ -142,7 +170,7 @@ const server=http.createServer(async(req,res)=>{try{
     if(uids.length<1){json(res,{error:'Pick at least one player.'});return}
     const pace=PACES[b.pace]?b.pace:'standard';const players=uids.map(id=>{const x=mem.user.get(id);return{uid:id,name:x.name,age:x.age||0}});
     const ts=b.timescale==='month'?'month':'year';const r=Math.round(+b.rounds||0);
-    G.newGame(players.map(p=>p.name),players.map(p=>p.age),r>0?r:0,0,[],ts);
+    G.newGame(players.map(p=>p.name),players.map(p=>p.age),r>0?r:0,0,[],ts);G.getS().simul=b.simul!==false;
     const id=nextId(mem.game);const g={id,name:String(b.name||'').trim().slice(0,40)||('Game '+id),status:'active',created:Date.now(),createdBy:me.id,players,
       cfg:{pace,turnH:PACES[pace].turnH,phaseH:PACES[pace].phaseH},S:G.dumpS(),ready:{},deadline:0};
     mem.game.set(id,g);withGame(g,()=>{});json(res,{game:gameCard(g,me)});return}
@@ -163,7 +191,7 @@ const server=http.createServer(async(req,res)=>{try{
       if(g.sum.screen!=='act'&&g.players.every((_,i)=>g.ready[i]))autoStep(g);json(res,{ok:true});return}
     if(op==='act'){const fn=String(b.fn||'');if(!G.ACT[fn]||BLOCKED[fn]){json(res,{ok:false});return}
       let apid=pid;if(HOSTONLY[fn]){if(!me.isAdmin){json(res,{ok:false});return}apid=0}
-      withGame(g,()=>G.ACT[fn](apid,...(Array.isArray(b.args)?b.args.slice(0,8):[])));json(res,{ok:true});return}
+      withGame(g,S=>{if(S.simul&&!HOSTONLY[fn])S._cur=apid;try{G.ACT[fn](apid,...(Array.isArray(b.args)?b.args.slice(0,8):[]))}finally{delete S._cur}});json(res,{ok:true});return}
   }
   json(res,{error:'Not found'},404);
 }catch(e){console.error('request error',e);try{json(res,{error:'Server error'},500)}catch(_){}}});

@@ -14,7 +14,7 @@ if(location.protocol!=='file:'){(function(){
     async setup(){const r=await call('/api/setup',{email:val('em'),name:val('nm'),age:+val('ag')||0,password:val('pw')});if(r.error){A.msg=r.error;render();return}A.user=r.user;A.msg='';await acct.loadGames();},
     async logout(){await call('/api/logout',{});A.user=null;A.gid=null;S=null;render();},
     async changePw(){const r=await call('/api/password',{old:val('opw'),password:val('npw')});A.msg=r.error||t('Password updated.');if(r.user)A.user=r.user;render();},
-    async profile(){const r=await call('/api/profile',{name:val('pn'),age:+val('pa')||0});A.msg=r.error||t('Profile saved.');if(r.user)A.user=r.user;render();},
+    async profile(){const r=await call('/api/profile',{name:val('pn'),age:+val('pa')||0,notify:!!document.getElementById('pnt')?.checked});A.msg=r.error||t('Profile saved.');if(r.user)A.user=r.user;render();},
     async loadGames(){const r=await call('/api/games');if(!r.error){A.games=r.games;A.paces=r.paces}if(A.user&&A.user.isAdmin&&!A.users){const u=await call('/api/users');if(u.users)A.users=u.users}VIEW='home';render();},
     async loadUsers(){const u=await call('/api/users');if(u.users)A.users=u.users;render();},
     tab(x){A.tab=x;A.msg='';render();},
@@ -24,7 +24,7 @@ if(location.protocol!=='file:'){(function(){
     async remove(id,name){if(!confirm(tf('Remove {0}\'s account? Their past games stay.',name)))return;const r=await call('/api/users/'+id+'/remove',{});A.msg=r.error||t('Account removed.');await acct.loadUsers();},
     toggle(id){A.pick[id]=!A.pick[id];},
     async create(){const uids=Object.keys(A.pick).filter(k=>A.pick[k]).map(Number);
-      const r=await call('/api/games',{name:val('gn'),uids,pace:val('gp'),rounds:+val('gr')||0,timescale:val('gt')});
+      const r=await call('/api/games',{name:val('gn'),uids,pace:val('gp'),rounds:+val('gr')||0,timescale:val('gt'),simul:val('gs')!=='seq'});
       if(r.error){A.msg=r.error;render();return}A.pick={};A.tab='games';A.msg=t('Game created and started.');await acct.loadGames();},
     async advance(id){await call('/api/games/'+id+'/advance',{});await acct.loadGames();},
     async del(id,name){if(!confirm(tf('Delete the game "{0}"? This cannot be undone.',name)))return;await call('/api/games/'+id+'/delete',{});await acct.loadGames();},
@@ -44,7 +44,7 @@ if(location.protocol!=='file:'){(function(){
   const brand=`<p class="muted">${t("Start it. Build it. Sell it. Own it.")}</p><h1>EMPIRE</h1><p class="muted">${t("DFP Business Challenge")}</p>`;
   const msg=()=>A.msg?`<div class="status">${esc(A.msg)}</div>`:'';
   function gameRow(g){const done=g.status==='done';const you=g.you>=0;
-    const st=done?t('Finished'):g.yourTurn?`<b style="color:var(--gold)">${t("Your turn!")}</b>`:g.needsReady?`<b style="color:var(--gold)">${t("Your input needed")}</b>`:g.actorName?tf("Waiting on {0}",esc(g.actorName)):t("In progress");
+    const st=done?t('Finished'):g.yourTurn?`<b style="color:var(--gold)">${t("Your turn!")}</b>`:g.needsReady?`<b style="color:var(--gold)">${t("Your input needed")}</b>`:g.actorName?tf("Waiting on {0}",esc(g.actorName)):(g.pendingNames&&g.pendingNames.length)?tf("Waiting on {0}",esc(g.pendingNames.join(', '))):t("In progress");
     return `<div class="card" style="text-align:left"><div class="row"><span class="l"><b>${esc(g.name)}</b></span><span class="v muted small">${g.year?`${t(g.timescale==='month'?'Month':'Year')} ${g.year} ${t("of")} ${g.rounds}`:''}</span></div>
       <div class="small muted">${esc(g.players.join(', '))}</div>
       <div class="row"><span class="l">${st}</span><span class="v small muted">${!done&&g.deadline?t('auto-continues in')+' '+left(g.deadline):''}</span></div>
@@ -56,9 +56,9 @@ if(location.protocol!=='file:'){(function(){
       <label class="small">${t("Game name")}</label><input id="gn" maxlength="40" placeholder="${t("e.g. Sales team — Winter 2027")}">
       <label class="small">${t("Players")}</label>${us.map(u=>`<label class="row" style="cursor:pointer"><span class="l"><input type="checkbox" style="width:auto;margin:0 8px 0 0" ${A.pick[u.id]?'checked':''} onchange="acct.toggle(${u.id})">${esc(u.name)}</span><span class="v small muted">${esc(u.email)}</span></label>`).join('')}
       <label class="small">${t("Pace")}</label><select id="gp">${Object.entries(A.paces).map(([k,p])=>`<option value="${k}" ${k==='standard'?'selected':''}>${t(p.label)} — ${p.turnH} h ${t("per turn")}, ${p.phaseH} h ${t("per phase")}</option>`).join('')}</select>
-      <label class="small">${t("Time scale")}</label><select id="gt"><option value="year">${t("By year")}</option><option value="month">${t("By month")}</option></select>
+      <label class="small">${t("Turns")}</label><select id="gs"><option value="sim">${t("Everyone plays at the same time (recommended)")}</option><option value="seq">${t("One player after another")}</option></select><label class="small">${t("Time scale")}</label><select id="gt"><option value="year">${t("By year")}</option><option value="month">${t("By month")}</option></select>
       <label class="small">${t("Number of rounds (years, or months)")}</label><input id="gr" type="number" min="1" max="960" placeholder="${sug||20}">
-      <p class="small muted">${t("Standard pace: each player gets 24 h for their turn and each shared phase lasts up to 12 h, so a year takes about a week and a 20-year game runs 4–5 months. Phases finish early when everyone is ready.")}</p>
+      <p class="small muted">${t("Standard pace with everyone playing at once: each round gives all players 24 h, and shared phases last up to 12 h. A year takes about 2–3 days, so a 50-year game runs about 4 months. Everything moves on early once everyone is done.")}</p>
       <button class="btn primary" onclick="acct.create()">${t("Create and start")}</button></div>`}
   function adminUsers(){const us=A.users||[];return `<div class="card" style="text-align:left"><h3>${t("Team accounts")}</h3>
       ${us.map(u=>`<div class="row"><span class="l">${esc(u.name)}${u.isAdmin?' <span class="small muted">admin</span>':''}<br><span class="small muted">${esc(u.email)}${u.mustChange?' · '+t('temp password'):''}</span></span><span class="v"><button class="btn quiet" style="${btnS};display:inline-flex;width:auto" onclick="acct.reset(${u.id},'${esc(u.name).replace(/'/g,'')}')">${t("Reset")}</button>${u.id!==A.user.id?` <button class="btn quiet" style="${btnS};display:inline-flex;width:auto" onclick="acct.remove(${u.id},'${esc(u.name).replace(/'/g,'')}')">${t("Remove")}</button>`:''}</span></div>`).join('')}</div>
@@ -70,7 +70,7 @@ if(location.protocol!=='file:'){(function(){
       <button class="btn primary" onclick="acct.addUser()">${t("Create account")}</button></div>`}
   function profileCard(){const u=A.user;return `<div class="card" style="text-align:left"><h3>${t("My profile")}</h3>
       <label class="small">${t("Name shown in games")}</label><input id="pn" maxlength="20" value="${esc(u.name)}"><label class="small">${t("Age")}</label><input id="pa" type="number" min="5" max="99" value="${u.age||''}">
-      <button class="btn quiet" onclick="acct.profile()">${t("Save profile")}</button></div>
+      <label class="row" style="cursor:pointer"><span class="l"><input id="pnt" type="checkbox" style="width:auto;margin:0 8px 0 0" ${u.notify!==false?'checked':''}>${t("Email me when it is my turn")}</span></label><button class="btn quiet" onclick="acct.profile()">${t("Save profile")}</button></div>
     <div class="card" style="text-align:left"><h3>${t("Change password")}</h3>${u.mustChange?'':`<label class="small">${t("Current password")}</label><input id="opw" type="password" autocomplete="current-password">`}
       <label class="small">${t("New password (8+ characters)")}</label><input id="npw" type="password" autocomplete="new-password"><button class="btn quiet" onclick="acct.changePw()">${t("Update password")}</button></div>
     <button class="btn ghost" onclick="acct.logout()">${t("Sign out")}</button>`}
@@ -94,10 +94,14 @@ if(location.protocol!=='file:'){(function(){
       :A.tab==='new'?adminCreate():A.tab==='team'?adminUsers():profileCard()}
       <button class="btn ghost" onclick="_tut=0;VIEW='tutorial';render()">${t("How to play — tutorial")}</button><p class="small muted" style="opacity:.5">${VERSION}</p></div>`)};
   lobby=function(){VIEW='home';home()};
+  const _actor=actor;actor=function(){if(S&&S.simul&&NET.pid!=null&&P()[NET.pid])return P()[NET.pid];return _actor()};
+  const _tl=turnLabel;turnLabel=function(){return S&&S.simul?t('Everyone plays'):_tl()};
+  const _act=act;act=function(){const me=S&&S.simul&&P()[NET.pid];if(me&&me.turnDone){el(`${topbar(turnLabel())}<h2>${t('Turn submitted')}</h2><div class="card" style="text-align:left">${P().map(p=>`<div class="row"><span class="l">${esc(p.name)}</span><span class="v">${p.turnDone?'✓ '+t('done'):t('still playing')}</span></div>`).join('')}</div><button class="btn quiet" onclick="_standings=true;render()">${t('Standings')}</button><button class="btn quiet" onclick="acct.back()">${t('Back to my games')}</button>`);return}_act()};
   const _tb=topbar;topbar=function(ph){const m=A.meta;if(!m||!S)return _tb(ph);
     const dots=P().map(p=>`<span title="${esc(p.name)}" style="display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 2px;background:${NET.online[p.id]?'var(--gold)':'#777'}"></span>`).join('');
     let bar='';const dl=m.status==='active'&&m.deadline?left(m.deadline):'';
-    if(S.screen==='act'){const a=actor();bar=a.id===NET.pid?tf("Your turn — it ends automatically in {0}.",dl):tf("{0}'s turn — auto-ends in {1}.",esc(a.name),dl);}
+    if(S.screen==='act'&&S.simul){const n=P().filter(p=>p.turnDone).length;bar=P()[NET.pid].turnDone?tf("You're done ✓ — {0} of {1} finished. The round closes when everyone is done or in {2}.",n,P().length,dl):tf("Everyone plays this round at the same time. {0} of {1} done · closes in {2}.",n,P().length,dl);}
+    else if(S.screen==='act'){const a=actor();bar=a.id===NET.pid?tf("Your turn — it ends automatically in {0}.",dl):tf("{0}'s turn — auto-ends in {1}.",esc(a.name),dl);}
     else if(S.screen!=='final'){const n=P().filter(p=>m.ready[p.id]).length,me=m.ready[NET.pid];
       bar=`${tf("{0} of {1} ready · continues when everyone is ready or in {2}.",n,P().length,dl)} ${me?`<b>${t("You're ready ✓")}</b>`:`<button class="btn primary" style="${btnS};display:inline-flex;width:auto;margin-left:6px" onclick="acct.ready()">${t("I'm ready")}</button>`}`;}
     return `<div class="small" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><a href="#" onclick="acct.back();return false" style="color:var(--gold)">◀ ${t("My games")}</a><span class="muted">${esc(m.name)}</span></div>`+_tb(ph)+
