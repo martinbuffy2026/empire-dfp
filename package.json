@@ -1,10 +1,18 @@
 {
   "name": "empire-dfp",
-  "version": "24.0.0",
+  "version": "35.0.0",
   "private": true,
-  "description": "EMPIRE — DFP business challenge, hosted multiplayer with accounts and saved games",
+  "description": "EMPIRE \u2014 DFP business challenge, hosted multiplayer with accounts and saved games",
   "main": "empire-server.js",
-  "scripts": { "start": "node empire-server.js", "build": "node src/build.js" },
-  "engines": { "node": ">=18" },
-  "dependencies": { "pg": "^8.23.1" }
+  "scripts": {
+    "start": "node empire-server.js",
+    "build": "node src/build.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "pg": "^8.23.1",
+    "web-push": "^4.0.0"
+  }
 }

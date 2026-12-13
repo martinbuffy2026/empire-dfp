@@ -21,7 +21,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;min-width:0}
 html,body{margin:0;background:var(--felt);color:var(--paper);font-family:"Instrument Sans",system-ui,sans-serif;font-size:16px;line-height:1.4;-webkit-text-size-adjust:100%;overflow-wrap:anywhere}
 body{min-height:100vh;background:radial-gradient(120% 60% at 50% -10%,var(--felt2),transparent 60%),var(--felt)}
-#app{max-width:520px;margin:0 auto;padding:calc(env(safe-area-inset-top)+16px) 16px calc(env(safe-area-inset-bottom)+28px)}
+#app{max-width:520px;}@media(min-width:1000px){#app{max-width:760px}.sheet{max-width:760px}}#app{margin:0 auto;padding:calc(env(safe-area-inset-top)+16px) 16px calc(env(safe-area-inset-bottom)+28px)}
 h1,h2,h3{font-family:"Bricolage Grotesque","Instrument Sans",sans-serif;font-weight:700;margin:0;line-height:1.08;letter-spacing:-.01em}
 h1{font-size:clamp(34px,10vw,52px)}h2{font-size:26px}h3{font-size:18px;font-weight:600}
 p{margin:.4em 0}.muted{opacity:.7}.small{font-size:13px}
@@ -801,7 +801,7 @@ function tline(s){
 }
 
 /* ===================== CONFIG ===================== */
-const VERSION='v34 · DFP team edition';
+const VERSION='v35 · DFP team edition';
 const K=1000,RETIRE=75,MAXBIZ=10,MAXPLAYERS=10;
 const PEER_OPTS={debug:0,config:{iceServers:[
   {urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},
@@ -1652,7 +1652,7 @@ function runIncome(){
     // Business revenue, then cost of goods sold (revenue minus margin)
     p.bizzes.forEach(b=>{
       const edge=botEdge(p);
-      const am=advRevMult(p,b);const br=(advOn()&&b.type==='fire')?0:Math.round(baseRevenue(b)*edge*am*ts),cr=Math.round(custRevenue(b)*edge*am*ts);
+      const am=advRevMult(p,b);const br=(advOn()&&['fire','food','build'].includes(b.type))?Math.round(empRev(b)*revMult(b.type)*edge*am*ts):Math.round(baseRevenue(b)*edge*am*ts),cr=Math.round(custRevenue(b)*edge*am*ts);
       p.cash+=br+cr;b.yr.rev+=br+cr;
       if(br)L.push([`${BIZ[b.type].name} base revenue`,br]);
       if(cr)L.push([`${BIZ[b.type].name} customers`,cr]);
@@ -2885,6 +2885,7 @@ function advIncome(){
   P().forEach(p=>{const L=p.lines,ts=TS();
     p.bizzes.forEach(b=>{advBizInit(b);
       if(b.type==='fire')fpIncome(p,b,ts,L);
+      if(b.type==='food'||b.type==='build')indIncome(p,b,ts,L);
       const q=b.ops.quality-3;if(q!==0&&b.yr.rev>0&&b.type!=='fire'){const c=Math.round(b.yr.rev*q*.04);p.cash-=c;b.yr.exp+=c;L.push([`${bizName(b)} ${q>0?'quality investment':'quality savings'}`,-c])}
       if(b.ops.train){const c=b.ops.train;b.ops.train=0;b.yr.exp+=0;}
     });
@@ -2921,7 +2922,7 @@ function advStartYear(){
     deepStartYear(p);realStartYear(p);
     if(p.bizzes.length&&Math.random()<.7)advEvent(p);
   });
-  funStartYear();realGlobalStart();realCands();
+  funStartYear();realGlobalStart();realCands();v35StartYear();
 }
 function advPickBiz(p){return p.bizzes[Math.floor(Math.random()*p.bizzes.length)]}
 const ADV_EVENTS=[
@@ -3181,7 +3182,7 @@ ACT.funSabotage=function(pid,oid,k){const p=turnOf(pid),o=P()[oid];const S2=FUN_
   advNews(p,tf('Your {0} against {1} worked.',t(S2.name).toLowerCase(),o.name))};
 /* Alliances */
 ACT.funAlly=function(pid,oid){const p=myTurnP(pid),o=P()[oid];if(!advOn()||!p||!o||o===p||(p.allyBan||0)>S.year)return;S.alliances=S.alliances||[];S.allyOffers=S.allyOffers||[];
-  if(S.alliances.some(a=>[a.a,a.b].includes(pid)||[a.a,a.b].includes(oid))||S.allyOffers.some(x=>x.from===pid))return;S.allyOffers.push({from:pid,to:oid});advNews(o,tf('{0} proposed an alliance: +3% revenue for both of you while it lasts.',p.name));
+  if(S.alliances.some(a=>[a.a,a.b].includes(pid)||[a.a,a.b].includes(oid))||S.allyOffers.some(x=>x.from===pid))return;S.allyOffers.push({from:pid,to:oid,year:S.year});advNews(o,tf('{0} proposed an alliance: +3% revenue for both of you while it lasts.',p.name));
   if(o.bot&&botDiff(o)!=='easy'&&Math.random()<.6)ACT.funAllyAnswer(oid,pid,true)};
 ACT.funAllyAnswer=function(pid,from,yes){const i=(S.allyOffers||[]).findIndex(x=>x.from===from&&x.to===pid);if(i<0)return;S.allyOffers.splice(i,1);const a=P()[from],b=P()[pid];if(!a||!b)return;
   if(!yes){advNews(a,tf('{0} declined your alliance.',b.name));return}if(S.alliances.some(x=>[x.a,x.b].includes(pid)||[x.a,x.b].includes(from)))return;
@@ -3291,6 +3292,45 @@ livingCost=(function(f){return function(p){return Math.round(f(p)*rLivingMult())
 (function(){const _l=ACT.launch;ACT.launch=function(...a){const r=_l.apply(null,a);if(advOn())advInit();return r}})();
 (function(){const _et=ACT.endTurn;ACT.endTurn=function(pid){const q=P()[pid];if(q)q.actLeft=q.actions;return _et(pid)}})();
 
+/* ===================== v35: industries, branches, awards, guide, offer expiry (engine) ===================== */
+/* Restaurant & construction operations: capacity-based like the fire company. */
+function indInit(b){if(b.type==='food'&&!b.rest)b.rest={cooks:2,cheque:18,seats:15,foodCost:.31};if(b.type==='build'&&!b.cons)b.cons={crews:1,backlog:2,done:0,margin:.18,bids:0}}
+function indIncome(p,b,ts,L){indInit(b);const o=b.ops;
+  if(b.rest){const r=b.rest;const cap=r.cooks*15*365*ts;const demand=r.seats*1.5*365*ts*(1+(b.level-1)*.4)*(.6+o.sat/120)*ADV_PRICE[o.price].pull*deepRevMult(p,b);const covers=Math.round(Math.min(cap,demand));
+    const rev=Math.round(covers*r.cheque*ADV_PRICE[o.price].m);const food=Math.round(rev*r.foodCost*(1+(o.quality-3)*.06));p.cash+=rev-food;b.yr.rev+=rev;b.yr.exp+=food;
+    L.push([`${bizName(b)} dining (${covers.toLocaleString()} covers)`,rev]);L.push([`${bizName(b)} food costs`,-food]);const cw=Math.round(r.cooks*38*K*ts),rent=Math.round((r.seats*1.2*K)*ts);p.cash-=cw+rent;b.yr.exp+=cw+rent;L.push([`${bizName(b)} kitchen wages (${r.cooks} cooks)`,-cw]);L.push([`${bizName(b)} rent`,-rent]);
+    if(demand>cap*1.1){o.sat=Math.max(0,o.sat-4);advNews(p,tf('{0} turned guests away — the kitchen is short-staffed.',bizName(b)))}}
+  if(b.cons){const c=b.cons;const can=Math.min(c.backlog,Math.max(0,Math.round(c.crews*2*ts*10)/10));const rev=Math.round(can*180*K*(1+(b.level-1)*.4));const cost=Math.round(rev*(1-c.margin*(1+(o.quality-3)*.1)));
+    if(rev){p.cash+=rev-cost;b.yr.rev+=rev;b.yr.exp+=cost;c.backlog=Math.max(0,c.backlog-can);c.done+=can;L.push([`${bizName(b)} projects completed (${can})`,rev]);L.push([`${bizName(b)} materials & subtrades`,-cost])}
+    const crew=Math.round(c.crews*40*K*ts);p.cash-=crew;b.yr.exp+=crew;L.push([`${bizName(b)} crew supervisors (${c.crews})`,-crew]);
+    if(!c.backlog)advNews(p,tf('{0} has no projects in the backlog. Bid on work to keep crews busy.',bizName(b)))}}
+ACT.indCook=function(pid,bi,d){const p=turnOf(pid);const b=p&&p.bizzes[bi];if(!advOn()||!b||b.type!=='food')return;indInit(b);if(d>0){if(p.cash<4*K)return;p.cash-=4*K;b.rest.cooks++;p.actions--}else if(b.rest.cooks>1)b.rest.cooks--};
+ACT.indSeats=function(pid,bi){const p=turnOf(pid);const b=p&&p.bizzes[bi];if(!advOn()||!b||!b.rest||p.cash<60*K)return;p.cash-=60*K;p.actions--;b.rest.seats+=20;advNews(p,tf('{0} added 20 seats.',bizName(b)))};
+ACT.indCheque=function(pid,bi,v){const p=myTurnP(pid);const b=p&&p.bizzes[bi];v=Math.round(+v);if(!b||!b.rest||!(v>=12&&v<=120))return;b.rest.cheque=v;b.ops.sat=Math.max(0,Math.min(100,b.ops.sat-(v>40?2:0)))};
+ACT.indBid=function(pid,bi,mg){const p=turnOf(pid);const b=p&&p.bizzes[bi];mg=+mg;if(!advOn()||!b||b.type!=='build'||!(mg>=.05&&mg<=.4)||p.cash<5*K)return;indInit(b);p.cash-=5*K;p.actions--;
+  const n=3;let w=0;for(let i=0;i<n;i++)if(Math.random()<Math.max(.05,.75-mg*2+(b.ops.sat-50)/200))w++;b.cons.backlog+=w;b.cons.margin=(b.cons.margin*b.cons.backlog+mg*w)/Math.max(1,b.cons.backlog+w)||mg;
+  advNews(p,tf('Bid on 3 projects at {0}% margin and won {1}.',Math.round(mg*100),w))};
+ACT.indCrew=function(pid,bi,d){const p=turnOf(pid);const b=p&&p.bizzes[bi];if(!advOn()||!b||!b.cons)return;if(d>0){if(p.cash<10*K)return;p.cash-=10*K;b.cons.crews++;p.actions--}else if(b.cons.crews>1)b.cons.crews--};
+/* Fire company branches */
+const FP_BRANCH_COST=150*K,FP_BRANCH_MGR=95*K;
+ACT.fpBranch=function(pid,bi,city){const p=turnOf(pid);const b=p&&p.bizzes[bi];if(!advOn()||!b||!b.fp||p.cash<FP_BRANCH_COST||!D_CITIES[city])return;const f=b.fp;f.branches=f.branches||[];if(f.branches.includes(city))return;
+  p.cash-=FP_BRANCH_COST;p.actions--;f.branches.push(city);f.capBonus=(f.capBonus||0)+.2;advNews(p,tf('Opened a {0} branch of {1} with its own branch manager.',t(D_CITIES[city].name),bizName(b)))};
+/* Offer expiry */
+function v35StartYear(){const life=Math.max(2,yearsToRounds(.5));S.offers=(S.offers||[]).filter(o=>S.year-o.year<=life);S.allyOffers=(S.allyOffers||[]).filter(o=>o.year==null||S.year-o.year<=life);
+  P().forEach(p=>{(p.bizzes||[]).forEach(b=>{if(b.fp&&b.fp.branches&&b.fp.branches.length){const c=Math.round(b.fp.branches.length*FP_BRANCH_MGR*TS());p.cash-=c;b.yr.exp+=c;(p.lines||[]).push([bizName(b)+' branch managers',-c])}})})}
+/* Guided first game */
+function guideStep(p){if(!p.licenses)return t('Step 1: buy a licence (your turn screen → Get licensed).');if(!p.equipment)return t('Step 2: buy equipment.');
+  const b=p.bizzes.find(x=>x.fp);if(!b)return t('Step 3: launch the Fire Protection Co.');const f=b.fp;const cap=fpCapacity(b);
+  if(f.contracts>cap*.9)return tf('You are at {0}% of capacity. Hire a technician (Advanced → Operations or Admin → Hiring market).',Math.round(f.contracts/cap*100));
+  if(f.vans<f.techs)return t('Each technician needs a van. Lease one in Advanced → Operations.');
+  if(f.contracts<cap*.7)return t('Your techs have spare time. Run a sales push (Advanced → Operations) to win contracts.');
+  if(f.ar>30*K)return t('Unpaid invoices are piling up. Run a collections push.');return t('Looking good. End your turn and watch the books at year-end.')}
+/* Season awards */
+function seasonAwards(){const ps=P();const best=(f,fmtV)=>{let w=null,v=-Infinity;ps.forEach(p=>{const x=f(p);if(x>v){v=x;w=p}});return w&&v>-Infinity&&v>0?{who:w.name,v:fmtV(v)}:null};
+  return [[t('Richest'),best(p=>netWorth(p),fmt)],[t('Biggest fire company'),best(p=>Math.max(0,...p.bizzes.map(b=>b.fp?b.fp.contracts:0)),v=>v+' '+t('contracts'))],
+    [t('Quiz champion'),best(p=>p.quizOK||0,v=>v+' '+t('right'))],[t('Most generous'),best(p=>p.given||0,fmt)],[t('Season pass leader'),best(p=>p.xp||0,v=>v+' XP')],
+    [t('Nemesis slayer'),best(p=>p.nemWins||0,v=>v+' '+t('seasons'))],[t('Comeback kid'),best(p=>p.underdog?netWorth(p):0,fmt)]].filter(x=>x[1])}
+
 /* ===================== AUTOPILOT, NEGOTIATION TABLE, LESSONS (engine) ===================== */
 function autoPlay(p){if(!p||p.turnDone||inPrison(p))return;const wasBot=p.bot,wasD=p.botDiff;p.bot=true;p.botDiff='normal';
   try{advBotTurn(p);botTurn(p)}finally{p.bot=wasBot;if(wasD===undefined)delete p.botDiff;else p.botDiff=wasD;if(!wasBot)delete p.bot}}
@@ -3323,6 +3363,8 @@ const LESSONS={
   grow:{name:'Grow the fire company',goal:'Reach 90 service contracts within 3 years without going over capacity at the end.',rounds:3,
     setup:p=>{p.cash=300*K;p.bizzes.push({type:'fire',level:1,customers:[],employees:[],shareholders:[],yr:{rev:0,exp:0},lastProfit:0,startYear:1})},
     check:p=>{const b=p.bizzes.find(x=>x.fp);return !!b&&b.fp.contracts>=90&&b.fp.contracts<=fpCapacity(b)}},
+  guide:{name:'Guided first game',goal:'Follow the step-by-step tips and build a fire company with 60+ service contracts within 2 years.',rounds:2,
+    setup:p=>{p.cash=320*K},check:p=>{const b=p.bizzes.find(x=>x.fp);return !!b&&b.fp.contracts>=60}},
   invest:{name:'The investor',goal:'Grow $500k to $650k net worth in 3 years — with no businesses.',rounds:3,
     setup:p=>{p.cash=500*K;p.job=null},check:p=>netWorth(p)>=650*K&&!p.bizzes.length},
 };
@@ -3366,6 +3408,8 @@ function advBotTurn(p){if(!advOn())return;advInit();const d=botDiff(p);const rnd
     else{ACT.advOps(p.id,bi,'quality',d==='hard'?4:3+(o.sat<50?1:0));ACT.advOps(p.id,bi,'wages',o.morale<(d==='hard'?60:45)?'high':'market');
       if(d==='hard')ACT.advOps(p.id,bi,'price',advShare(b)<1?'budget':(o.sat>70?'premium':'standard'));
       if(o.morale<40&&p.actions>0)ACT.advTrain(p.id,bi);}
+    indInit(b);if(b.cons&&b.cons.backlog<b.cons.crews*2&&p.actions>0&&p.cash>20*K)ACT.indBid(p.id,bi,d==='hard'?.2:d==='normal'?.16:.1);
+    if(b.rest&&p.actions>0&&p.cash>40*K&&b.rest.cooks*15<b.rest.seats*1.5*(1+(b.level-1)*.4)*.9&&d!=='easy')ACT.indCook(p.id,bi,1);
     if(b.fp){const f=b.fp,cap=fpCapacity(b);
       if(f.vans<f.techs)ACT.fpVan(p.id,bi,d==='hard'&&p.cash>FP_VAN_BUY*3);
       if(d!=='easy'&&f.ar>30*K)ACT.fpCollect(p.id,bi);
@@ -3549,7 +3593,7 @@ function soloTick(){
 }
 function render(){
   closeSheet();
-  if(VIEW==='game'&&S){if(_arena&&S.adv){arenaScreen();return}if(_charts){chartsScreen();return}if(_offers){offersScreen();return}if(_adv&&S.adv){advScreen();return}if(_debrief){debrief();return}if(_balance){balanceSheet();return}if(_standings){standings();return}({election,renegotiate:renegScreen,market,ledger,act,trade,close,final}[S.screen])();showNote();soloTick();return}
+  if(VIEW==='game'&&S){if(_gloss){glossaryScreen();return}if(_arena&&S.adv){arenaScreen();return}if(_charts){chartsScreen();return}if(_offers){offersScreen();return}if(_adv&&S.adv){advScreen();return}if(_debrief){debrief();return}if(_balance){balanceSheet();return}if(_standings){standings();return}({election,renegotiate:renegScreen,market,ledger,act,trade,close,final}[S.screen])();showNote();soloTick();return}
   if(VIEW==='game'&&!S){VIEW=NET.mode==='local'?'home':'lobby'}
   ({home,hostSetup,joinSetup,lobby,localSetup,soloSetup,tutorial,customFin}[VIEW])();
 }
@@ -4639,7 +4683,7 @@ function debrief(){
   <button class="btn primary" onclick="_debrief=false;render()">${t("Back")}</button>`);
 }
 
-function final(){
+function final(){if(S.adv&&!_debrief){setTimeout(()=>{const h=document.querySelector('.hand');if(h&&!document.getElementById('awards')){const d=document.createElement('div');d.id='awards';d.innerHTML=awardsCard();h.after(d)}},0)}
   const ranked=P().slice().sort((a,b)=>score(b)-score(a));const top=score(ranked[0]);
   el(`<div class="hand"><p class="muted">${t("After")} ${S.rounds} ${t(S.timescale==='month'?'months':'years')}</p>${S.lesson&&typeof lessonResult==='function'?`<h1>${lessonResult().passed?t('Lesson passed ✓'):t('Lesson not passed')}</h1><p class="muted">${esc(t(LESSONS[S.lesson].goal))}</p>`:`<h1>${esc(ranked[0].name)} ${t("wins")}</h1>`}<p class="muted">${ranked[0].age?t("Net worth at 75:"):t("Final net worth:")} ${fmt(top)}</p></div>
   <div class="card">${ranked.map((p,i)=>`<div class="rank"><span class="n">${i+1}</span><span class="m">${esc(p.name)}${endAge(p)?` <span class="muted small">${t("finishes at")} ${endAge(p)}</span>`:''}<br><small class="muted">${p.locked?`${t("Score locked in year")} ${p.locked.year}`:(p.bizzes.map(b=>bizName(b)+' L'+b.level).join(', ')||t('No business'))} · ${p.props.length} ${t("properties")} · ${fmt(p.cash)}</small><div class="bar"><i style="width:${Math.max(2,Math.round(score(p)/top*100))}%"></i></div></span><span class="w">${fmt(score(p))}</span></div>`).join('')}</div>
@@ -4693,7 +4737,7 @@ function advScreen(){const p=P()[NET.pid!=null&&NET.mode==='net'?NET.pid:actor()
   if(_advTab==='grow')body=deepGrow(p);
   else if(_advTab==='admin')body=realAdmin(p);
   else if(_advTab==='life')body=realLifeExtra(p)+deepLife(p);
-  else if(_advTab==='ops')body=p.bizzes.length?p.bizzes.map((b,bi)=>advOpsCard(p,b,bi)).join(''):`<div class="status">${t("You have no businesses yet. Launch one from your turn screen. The Fire Protection Co. has the deepest operations.")}</div>`;
+  else if(_advTab==='ops')body=p.bizzes.length?runwayCard(p)+p.bizzes.map((b,bi)=>(b.fp?fireSummary(p,b,bi):'')+advOpsCard(p,b,bi)+indCard(p,b,bi)).join(''):`<div class="status">${t("You have no businesses yet. Launch one from your turn screen. The Fire Protection Co. has the deepest operations.")}</div>`;
   else if(_advTab==='money'){
     body=`<div class="card" style="text-align:left"><h3>${t("Stock market by sector")}</h3>${Object.keys(ADV_SECTORS).map(k=>{const m=S.mk[k],n=p.port[k]||0;
       return `<div class="row"><span class="l">${t(ADV_SECTORS[k].name)}<small>$${m.px.toFixed(2)} ${t("per share")} · <span class="${m.chg>=0?'':'neg'}">${m.chg>=0?'+':''}${Math.round(m.chg*100)}%</span> · ${t("dividend")} ${(ADV_SECTORS[k].div*100).toFixed(1)}% · ${t("you own")} ${n} (${fmt(n*m.px)})</small></span>
@@ -4761,7 +4805,7 @@ let _charts=false,_offers=false;
 const CH_COL=['#F26A1B','#4FC3F7','#AED581','#FFD54F','#BA68C8','#E57373','#4DB6AC','#F06292','#90A4AE','#FFB74D'];
 function svgLine(series,names,w=380,h=180){const all=series.flat();if(!all.length)return `<p class="small muted">${t('No data yet — check back after the first year closes.')}</p>`;
   const mx=Math.max(1,...all),mn=Math.min(0,...all),n=Math.max(2,series[0].length);const X=i=>20+i*(w-30)/(n-1),Y=v=>h-18-(v-mn)/(mx-mn||1)*(h-30);
-  return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;background:#1b1b1b;border-radius:8px"><text x="4" y="12" fill="#999" font-size="10">${fmt(mx)}</text>${series.map((s,k)=>`<polyline fill="none" stroke="${CH_COL[k%10]}" stroke-width="2" points="${s.map((v,i)=>X(i)+','+Y(v)).join(' ')}"/>`).join('')}</svg>
+  return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;background:#1b1b1b;border-radius:8px"><text x="4" y="12" fill="#999" font-size="10">${fmt(mx)}</text><text x="4" y="${h-4}" fill="#999" font-size="10">${fmt(mn)}</text><text x="20" y="${h-4}" fill="#777" font-size="9" dx="40">${t(periodLabel())} 1</text><text x="${w-60}" y="${h-4}" fill="#777" font-size="9">${t(periodLabel())} ${n}</text>${series.map((s,k)=>`<polyline fill="none" stroke="${CH_COL[k%10]}" stroke-width="2" points="${s.map((v,i)=>X(i)+','+Y(v)).join(' ')}"/>${s.map((v,i)=>`<circle cx="${X(i)}" cy="${Y(v)}" r="3" fill="${CH_COL[k%10]}"><title>${fmt(v)}</title></circle>`).join('')}`).join('')}</svg>
    <div class="small">${names.map((nm,k)=>`<span style="color:${CH_COL[k%10]}">● ${esc(nm)}</span>`).join(' &nbsp;')}</div>`}
 function svgBars(items){const mx=Math.max(1,...items.map(x=>Math.abs(x[1])));return items.map(([l,v])=>`<div class="row small"><span class="l">${esc(l)}</span><span class="v" style="width:55%"><span style="display:inline-block;height:10px;width:${Math.round(Math.abs(v)/mx*70)}%;background:${v<0?'var(--brick)':'var(--gold)'};border-radius:3px;vertical-align:middle"></span> ${fmt(v)}</span></div>`).join('')}
 function chartsScreen(){const me=P()[NET.mode==='net'?NET.pid:actor().id];const h=S.nwHistory||[];
@@ -4784,6 +4828,8 @@ function offersScreen(){const me=P()[NET.mode==='net'?NET.pid:actor().id];const 
      ${kind==='stake'?advRow(t('Stake %'),'<input id="np" type="number" min="1" max="49" value="20" style="width:80px;margin:0">'):''}
      ${advRow(t('Price'),'<input id="npr" type="number" min="1000" step="10000" value="'+Math.round(bizValue(src.bizzes[0])*(kind==='stake'?.2:1))+'" style="width:120px;margin:0">')}
      <button class="btn primary" onclick="dispatch('nOffer',+document.getElementById('nto').value,'${kind}',+document.getElementById('nb').value,+(document.getElementById('np')||{value:100}).value,+document.getElementById('npr').value)">${t('Send offer')}</button>`:`<p class="small muted">${t('No businesses available for this deal.')}</p>`}</div>`:''}
+   ${(()=>{const sent=[...(S.allyOffers||[]).filter(x=>x.from===me.id).map(x=>tf('Alliance proposal to {0}',esc(P()[x.to].name))),...P().flatMap(o=>(o.jvOffers||[]).filter(x=>x.from===me.id).map(x=>tf('Joint venture ({0}) proposed to {1}',fmt(x.amt),esc(o.name))))];
+     return sent.length?`<div class="card" style="text-align:left"><h3>${t('Other proposals you sent')}</h3>${sent.map(x=>`<div class="row small"><span class="l">${x}</span></div>`).join('')}<p class="small muted">${t('Unanswered offers and proposals expire after about half a game year.')}</p></div>`:''})()}
    <button class="btn quiet" onclick="_offers=false;render()">${t('Back')}</button>`)}
 function printReport(){const p=P()[NET.mode==='net'?NET.pid:actor().id];const w=window.open('','_blank');if(!w)return;const L=(p.lines||[]);const pos=L.filter(x=>x[1]>0),neg=L.filter(x=>x[1]<0);
   const np=nwParts(p);const parts=Object.keys(np).filter(k=>np[k]).map(k=>[k,np[k]]);
@@ -4855,6 +4901,41 @@ function realLifeExtra(p){rInit(p);const me=p===actor()&&S.screen==='act'&&!p.tu
    ${advRow(t('Retirement goal'),fmt(goal),tf('25× your yearly living costs. You are {0}% of the way there.',Math.max(0,Math.round(netWorth(p)/Math.max(1,goal)*100))))}</div>`}
 function realEconCard(){const e=rEcon();return `<div class="card" style="text-align:left"><h3>🇨🇦 ${t('Economy')}</h3>${advRow(t('Bank of Canada rate'),e.rate.toFixed(2)+'%',e.realRate!=null?t('Live from the Bank of Canada'):t('Started at the real Dec 2026 rate'))}
   ${advRow(t('Oil (WTI)'),'US$'+e.oil,t('Moves energy revenue'))}${advRow(t('Inflation'),e.cpi+'%',t('Raises everyone\'s living costs'))}</div>`}
+
+/* ===================== v35 screens: summary, runway, industries, glossary, awards ===================== */
+function runwayCard(p){const net=(p.lines||[]).reduce((s,x)=>s+x[1],0);const perMo=Math.round(net/Math.max(1,12*TS()));const run=perMo<0?Math.floor(p.cash/-perMo):null;
+  return `<div class="card" style="text-align:left"><h3>💵 ${t('Cash outlook')}</h3>${advRow(t('Last period net'),fmt(net))}${advRow(t('Per month'),fmt(perMo))}
+   ${advRow(t('Cash runway'),run==null?t('Cash-positive'):run+' '+t('months'),run!=null&&run<6?t('Under 6 months — cut costs or raise revenue before you expand.'):t('Before any hire or purchase, check it keeps you cash-positive.'))}</div>`}
+function fireSummary(p,b,bi){const f=b.fp;const cap=fpCapacity(b);const pct=Math.round(f.contracts/Math.max(1,cap)*100);const m=fpMargin(b);
+  return `<div class="card" style="text-align:left;border-left:4px solid var(--gold)"><h3>🔥 ${esc(bizName(b))} ${t('at a glance')}</h3>
+   ${advRow(t('Contracts / capacity'),f.contracts+' / '+cap,`${advBar(Math.min(100,pct),1)} ${pct}%`)}
+   ${advRow(t('Technicians'),(f.techList||[]).map(x=>esc(x.n.split(' ')[0])+(x.ramp?'*':'')).join(', ')||f.techs,t('* = still ramping up'))}
+   ${advRow(t('Vans'),f.vans+(f.vans<f.techs?' ⚠️':''),f.vans<f.techs?t('Fewer vans than techs halves their capacity'):'')}
+   ${advRow(t('Branches'),['Calgary',...(f.branches||[]).map(c=>t(D_CITIES[c].name))].join(', '))}
+   ${advRow(t('Unpaid invoices'),fmt(f.ar))}${m!=null?advRow(t('Margin'),Math.round(m*100)+'%',t('Target 35–40%')):''}
+   ${advRow(t('Payroll per year'),fmt((f.techList||[]).reduce((s,x)=>s+x.wage,0)),tf('Each new tech adds about {0}/yr plus a van',fmt(FP_TECH_WAGE)))}
+   <div class="grid2">${Object.keys(D_CITIES).filter(c=>!(f.branches||[]).includes(c)).slice(0,2).map(c=>opt(tf('Open a {0} branch',t(D_CITIES[c].name)),tf('+20% capacity · branch manager {0}/yr',fmt(FP_BRANCH_MGR)),fmt(FP_BRANCH_COST),`dispatch('fpBranch',${bi},'${c}')`,!p.actions||p.cash<FP_BRANCH_COST)).join('')}</div></div>`}
+function indCard(p,b,bi){indInit(b);if(b.rest){const r=b.rest;return `<div class="card" style="text-align:left"><h3>🍽️ ${t('Restaurant operations')}</h3>
+   ${advRow(t('Cooks'),r.cooks,tf('Each cook handles about {0} covers a day',15))}${advRow(t('Seats'),r.seats)}${advRow(t('Food cost'),Math.round(r.foodCost*100)+'%',t('Higher quality raises food cost'))}
+   ${advRow(t('Average cheque'),`<input type="number" min="12" max="120" value="${r.cheque}" style="width:70px;margin:0;padding:6px" onchange="dispatch('indCheque',${bi},+this.value)">`,t('Higher cheques earn more but lower satisfaction'))}
+   <div class="grid2">${opt(t('Hire a cook'),t('More covers per day'),'$4k',`dispatch('indCook',${bi},1)`,!p.actions||p.cash<4*K)}${opt(t('Add 20 seats'),t('More demand, +$24k/yr rent'),'$60k',`dispatch('indSeats',${bi})`,!p.actions||p.cash<60*K)}</div></div>`}
+  if(b.cons){const c=b.cons;return `<div class="card" style="text-align:left"><h3>🏗️ ${t('Construction operations')}</h3>
+   ${advRow(t('Crews'),c.crews,t('Each crew finishes about 2 projects a year'))}${advRow(t('Backlog'),c.backlog+' '+t('projects'))}${advRow(t('Average margin'),Math.round(c.margin*100)+'%')}
+   <div class="row"><span class="l">${t('Bid on 3 projects at margin')} <select id="cm${bi}" style="margin:0;padding:6px;min-height:0">${[.08,.12,.18,.25,.32].map(v=>`<option value="${v}" ${v===.18?'selected':''}>${Math.round(v*100)}%</option>`).join('')}</select></span><span class="v"><button class="pill o" onclick="dispatch('indBid',${bi},+document.getElementById('cm${bi}').value)" ${p.actions&&p.cash>=5*K?'':'disabled'}>${t('Bid')} $5k</button></span></div>
+   <div class="grid2">${opt(t('Hire a crew'),tf('{0}/yr supervisor; labour is costed into each project',fmt(40*K)),'$10k',`dispatch('indCrew',${bi},1)`,!p.actions||p.cash<10*K)}${c.crews>1?opt(t('Lay off a crew'),'','',`dispatch('indCrew',${bi},-1)`,false):''}</div></div>`}return ''}
+const GLOSSARY=[['Net worth','Everything you own minus everything you owe.'],['Revenue','Money customers pay you before any costs.'],['Profit','Revenue minus all expenses.'],
+ ['Margin','Profit as a % of revenue. Fire companies aim for 35–40%.'],['Capacity','How many contracts your techs can service. Over capacity, you miss inspections and lose clients.'],
+ ['Receivables','Invoices customers haven\'t paid yet. Collect them or some turn into bad debt.'],['Cash runway','How many months your cash lasts at the current burn rate.'],
+ ['Line of credit','A pre-approved bank loan you draw on when cash runs short. Interest only on what you use.'],['Covenant','A bank rule, like keeping debt under 70% of net worth. Break it and the bank freezes your credit.'],
+ ['Credit score','Sets your loan rates. Paying on time and keeping debt low raises it.'],['Valuation','What a business is worth: roughly profit × an industry multiple.'],
+ ['Dividend','A share of profit paid to shareholders.'],['Bond','A loan you make to a government or company in return for interest.'],['RRSP','Retirement account: contributions cut taxes now, withdrawals are taxed.'],
+ ['TFSA','Tax-free savings account: no tax on growth or withdrawals.'],['CPP & EI','Payroll deductions the employer must remit to CRA for every employee.'],['Holding company','A company that owns your businesses and investments, mainly for tax planning.'],
+ ['RFQ','Request for quote: a client asks several companies to bid on a job.'],['Churn','Customers who leave each year.'],['IPO','Selling part of a company to the public on the stock market.']];
+function glossaryScreen(){el(`${topbar(t('Glossary'))}<div class="card" style="text-align:left">${GLOSSARY.map(([k,v])=>`<div class="row" style="display:block"><b>${t(k)}</b><br><span class="small">${t(v)}</span></div>`).join('')}</div>
+  <div class="card" style="text-align:left"><h3>${t('Reading your books')}</h3><p class="small">${t('Each period lists money in (positive) and out (negative). Big negative lines are your biggest costs: payroll, fleet, rent, interest. If the total is negative most periods, your cash runway is shrinking.')}</p></div>
+  <button class="btn primary" onclick="_gloss=false;render()">${t('Back')}</button>`)}
+let _gloss=false;
+function awardsCard(){const a=seasonAwards();return a.length?`<div class="card" style="text-align:left"><h3>🏅 ${t('Season awards')}</h3>${a.map(([k,w])=>advRow(k,`<b>${esc(w.who)}</b>`,w.v)).join('')}</div>`:''}
 
 /* ===================== COACHING (screens) ===================== */
 function coachTips(p){const tips=[];const nw=netWorth(p),debt=debtOf(p),lc=livingCost(p)*TS();

@@ -10,7 +10,7 @@ const H=3600e3;
 const CLOCKS={'day-month':{label:'1 real day = 1 game month',ts:'month',roundH:24},'half-month':{label:'12 real hours = 1 game month',ts:'month',roundH:12},'week-year':{label:'1 real week = 1 game year',ts:'year',roundH:168},'day-year':{label:'1 real day = 1 game year',ts:'year',roundH:24},'hour-month':{label:'1 real hour = 1 game month (for testing)',ts:'month',roundH:1},custom:{label:'Custom',ts:null,roundH:null}};
 
 // ---------- storage: everything kept in memory, written through to Postgres (or a JSON file locally) ----------
-const mem={user:new Map(),session:new Map(),game:new Map()};
+const mem={user:new Map(),session:new Map(),game:new Map(),config:new Map()};
 let backend;
 async function initStore(){
   if(process.env.DATABASE_URL){
@@ -18,7 +18,7 @@ async function initStore(){
     const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.PGSSL==='off'?false:{rejectUnauthorized:false},max:4});
     await pool.query('create table if not exists empire_store(kind text not null,id text not null,data jsonb not null,updated timestamptz default now(),primary key(kind,id))');
     const rows=(await pool.query('select kind,id,data from empire_store')).rows;
-    rows.forEach(r=>{const m=mem[r.kind];if(m)m.set(r.kind==='session'?r.id:Number(r.id),typeof r.data==='string'?JSON.parse(r.data):r.data)});
+    rows.forEach(r=>{const m=mem[r.kind];if(m)m.set(r.kind==='session'||r.kind==='config'?r.id:Number(r.id),typeof r.data==='string'?JSON.parse(r.data):r.data)});
     const chain=new Map();
     backend={name:'postgres',
       put:(kind,id,data)=>{const k=kind+':'+id;const p=(chain.get(k)||Promise.resolve()).then(()=>pool.query(
@@ -47,7 +47,11 @@ async function sendTeams(text){const u=process.env.TEAMS_WEBHOOK_URL;if(!u)retur
     if(!r.ok)console.error('teams failed',r.status)}catch(e){console.error('teams error',e.message)}}
 async function sendSMS(to,text){const sid=process.env.TWILIO_SID,tok=process.env.TWILIO_TOKEN,from=process.env.TWILIO_FROM;if(!sid||!tok||!from||!to)return;
   try{const r=await fetch('https://api.twilio.com/2010-04-01/Accounts/'+sid+'/Messages.json',{method:'POST',headers:{Authorization:'Basic '+Buffer.from(sid+':'+tok).toString('base64'),'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({To:to,From:from,Body:text.slice(0,300)+(PUBLIC_URL?' '+PUBLIC_URL:'')}).toString()});if(!r.ok)console.error('sms failed',r.status)}catch(e){console.error('sms error',e.message)}}
-function mailPlayers(g,ids,subject,text){ids.forEach(i=>{const pl=g.players[i];if(!pl||pl.bot)return;[pl.uid,...(pl.mates||[])].forEach(uid=>{const u=mem.user.get(uid);if(u&&!u.disabled&&u.notify!==false){sendEmail(u.email,subject,text.replace('{name}',u.name));if(u.phone&&u.sms!==false&&!/weekly/i.test(subject))sendSMS(u.phone,subject+': '+text.replace('{name}',u.name))}})})}
+let webpush=null;
+function initPush(){try{webpush=global.__WEBPUSH||require('web-push')}catch(e){console.log('  web-push not installed: phone notifications off');return}
+  let k=mem.config.get('vapid');if(!k){k=webpush.generateVAPIDKeys();mem.config.set('vapid',k);save('config','vapid')}webpush.setVapidDetails('mailto:'+(ADMIN_EMAIL||'admin@example.com'),k.publicKey,k.privateKey)}
+function sendPush(u,title,body){if(!webpush||!u.pushSubs||!u.pushSubs.length)return;u.pushSubs.slice().forEach(sub=>webpush.sendNotification(sub,JSON.stringify({title,body:body.slice(0,180),url:PUBLIC_URL||'/'})).catch(e=>{if(e.statusCode===404||e.statusCode===410){u.pushSubs=u.pushSubs.filter(x=>x!==sub);save('user',u.id)}}))}
+function mailPlayers(g,ids,subject,text){ids.forEach(i=>{const pl=g.players[i];if(!pl||pl.bot)return;[pl.uid,...(pl.mates||[])].forEach(uid=>{const u=mem.user.get(uid);if(u&&!u.disabled&&u.notify!==false){sendEmail(u.email,subject,text.replace('{name}',u.name));sendPush(u,subject.replace(/^EMPIRE: /,''),text.replace('{name}',u.name));if(u.phone&&u.sms!==false&&!/weekly/i.test(subject))sendSMS(u.phone,subject+': '+text.replace('{name}',u.name))}})})}
 function notifyStep(g,S){const per=S.timescale==='month'?'Month':'Year';const left=hrs(g.deadline-Date.now());
   if(S.screen==='act'){
     if(S.simul){mailPlayers(g,S.players.map(p=>p.id),'EMPIRE: your move in '+g.name,'Hi {name}, '+per+' '+S.year+' of '+g.name+' is open. Everyone plays at the same time — you have '+left+' to take your turn.');
@@ -155,7 +159,7 @@ const server=http.createServer(async(req,res)=>{try{
   if(P==='/'||P==='/index.html'){send(res,200,'text/html; charset=utf-8',CLIENT_HTML);return}
   if(P==='/manifest.webmanifest'){send(res,200,'application/manifest+json',JSON.stringify({name:'EMPIRE — DFP Business Challenge',short_name:'EMPIRE',start_url:'/',display:'standalone',background_color:'#111111',theme_color:'#111111',icons:[{src:'/icon-192.png',sizes:'192x192',type:'image/png',purpose:'any maskable'},{src:'/icon-512.png',sizes:'512x512',type:'image/png',purpose:'any maskable'}]}));return}
   if(P==='/icon-192.png'||P==='/icon-512.png'){res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'public, max-age=604800'});res.end(Buffer.from(ICONS[P.slice(6,9)],'base64'));return}
-  if(P==='/sw.js'){send(res,200,'text/javascript',"self.addEventListener('install',e=>self.skipWaiting());self.addEventListener('activate',e=>self.clients.claim());self.addEventListener('fetch',e=>{});");return}
+  if(P==='/sw.js'){send(res,200,'text/javascript',"self.addEventListener('install',e=>self.skipWaiting());self.addEventListener('activate',e=>self.clients.claim());self.addEventListener('fetch',e=>{});self.addEventListener('push',e=>{let d={};try{d=e.data.json()}catch(x){}e.waitUntil(self.registration.showNotification(d.title||'EMPIRE',{body:d.body||'',icon:'/icon-192.png',badge:'/icon-192.png',data:d.url||'/'}))});self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(clients.openWindow(e.notification.data||'/'))});");return}
   if(P==='/healthz'){json(res,{ok:true,store:backend.name});return}
   if(!P.startsWith('/api/')){send(res,404,'text/plain','Not found');return}
   if(M==='POST'&&!(req.headers['content-type']||'').includes('application/json')){json(res,{error:'Bad request'},400);return}
@@ -213,6 +217,10 @@ const server=http.createServer(async(req,res)=>{try{
       g.players.forEach((pl,i)=>{if(pl.bot)return;const u=mem.user.get(pl.uid);const p=S.players[i];rows.push([pl.name,u?u.email:'',g.name,g.status,board.indexOf(i)+1,S.players.length,Math.round(G.netWorth(p)),p.quizOK||0,p.quizN||0,(g.missed||{})[i]||0,Object.keys(p.ach||{}).length,((g.notes||{})[i]||[]).length,new Date(g.updated||g.created).toISOString().slice(0,10)])})}
     for(const g of mem.game.values())if(g.lesson){const pl=g.players[0];const u=mem.user.get(pl.uid);rows.push([pl.name,u?u.email:'',g.name,g.lessonResult?(g.lessonResult.passed?'lesson passed':'lesson not passed'):'lesson in progress','',1,'','','','','','',new Date(g.updated||g.created).toISOString().slice(0,10)])}
     res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="EMPIRE training records.csv"','Cache-Control':'no-store'});res.end('\ufeff'+rows.map(r=>r.map(q).join(',')).join('\r\n'));return}
+  if(P==='/api/push/key'){const k=mem.config.get('vapid');json(res,{key:webpush&&k?k.publicKey:null});return}
+  if(P==='/api/push/sub'&&M==='POST'){const sub=b.sub;if(!sub||!sub.endpoint){json(res,{error:'Bad subscription'});return}me.pushSubs=(me.pushSubs||[]).filter(x=>x.endpoint!==sub.endpoint).concat([sub]).slice(-5);save('user',me.id);sendPush(me,'Notifications on','You will get a ping here when it is your turn.');json(res,{ok:true});return}
+  if(P==='/api/games/import'&&M==='POST'){if(!me.isAdmin){json(res,{error:'Admins only.'},403);return}const d=b.game;if(!d||typeof d.S!=='string'||!Array.isArray(d.players)){json(res,{error:'That is not an EMPIRE backup file.'});return}
+    try{G.loadS(d.S)}catch(e){json(res,{error:'Backup is damaged.'});return}const id=nextId(mem.game);const g=Object.assign({},d,{id,name:(d.name||'Game')+' (restored)',created:Date.now()});mem.game.set(id,g);summarize(g);save('game',id);json(res,{game:gameCard(g,me)});return}
   if(P==='/api/league'){const pts=[10,6,4,2,1];const T={};for(const g of mem.game.values()){if(g.status!=='done'||g.lesson||!g.sum||!g.sum.board)continue;
       g.sum.board.forEach((r,i)=>{const pl=g.players.find(x=>x.name===r.name);if(!pl||pl.bot)return;const u=mem.user.get(pl.uid);if(!u)return;const e=T[u.id]=T[u.id]||{name:u.name,points:0,games:0,wins:0};e.points+=pts[i]||0;e.games++;if(i===0)e.wins++})}
     json(res,{league:Object.values(T).sort((a,b)=>b.points-a.points)});return}
@@ -228,7 +236,7 @@ const server=http.createServer(async(req,res)=>{try{
     const id=nextId(mem.game);const g={id,name:String(b.name||'').trim().slice(0,40)||('Game '+id),status:'active',created:Date.now(),createdBy:me.id,players,
       cfg:{clock:clk,clockLabel:clk==='custom'?('1 game '+ts+' every '+roundH+' real hours'):CLOCKS[clk].label,roundH,turnH:roundH*.6,phaseH:roundH*.1,early:b.early!==false,mode:b.mode==='advanced'?'advanced':'basic'},S:G.dumpS(),ready:{},deadline:0};
     mem.game.set(id,g);withGame(g,()=>{});json(res,{game:gameCard(g,me)});return}
-  m=/^\/api\/games\/(\d+)\/(state|act|ready|advance|delete|chat|pause|addplayer|addmate|report|note|box|flash|bid|react)$/.exec(P);
+  m=/^\/api\/games\/(\d+)\/(state|act|ready|advance|delete|chat|pause|addplayer|addmate|report|note|box|flash|bid|react|backup|admin)$/.exec(P);
   if(m){const g=mem.game.get(+m[1]);const pid=g?pidIn(g,me):-1;
     if(!g||(pid<0&&!me.isAdmin&&!me.isCoach)){json(res,{error:'Game not found.'},404);return}
     const op=m[2];
@@ -237,12 +245,17 @@ const server=http.createServer(async(req,res)=>{try{
       const online=g.players.map((_,i)=>now-((seen[g.id]||{})[i]||0)<20000);
       send(res,200,'application/json','{"pid":'+pid+',"admin":'+!!me.isAdmin+',"name":'+JSON.stringify(g.name)+',"status":"'+g.status+'","deadline":'+(g.deadline||0)+
         ',"ready":'+JSON.stringify(g.ready||{})+',"online":'+JSON.stringify(online)+',"pace":'+JSON.stringify(g.cfg)+',"chat":'+JSON.stringify((g.chat||[]).slice(-80))+',"streak":'+(me.streak||0)+',"boxReady":'+(((me.box||{})[g.id])!==dayOf(now))+',"flash":'+JSON.stringify(g.flash||null)+',"auction":'+JSON.stringify(g.auction||null)+',"S":'+g.S+'}');return}
+    if(op==='backup'){if(!me.isAdmin){json(res,{error:'Admins only.'},403);return}res.writeHead(200,{'Content-Type':'application/json','Content-Disposition':'attachment; filename="EMPIRE backup - '+String(g.name).replace(/[^\w -]/g,'')+'.json"','Cache-Control':'no-store'});res.end(JSON.stringify(g));return}
     if(op==='report'){if(!me.isAdmin&&!me.isCoach){json(res,{error:'Admins only.'},403);return}G.loadS(g.S);const S=G.getS();const now=Date.now();
       json(res,{id:g.id,name:g.name,rows:S.players.map((p,i)=>({name:p.name,bot:!!p.bot,nw:G.netWorth(p),cash:Math.round(p.cash),debt:Math.round(p.loans.reduce((s,l)=>s+l.bal,0)),biz:p.bizzes.length,credit:p.credit||null,quiz:(p.quizOK||0)+'/'+(p.quizN||0),missed:(g.missed||{})[i]||0,autopilot:!!p.autopilot,lastSeen:(seen[g.id]||{})[i]||0,ach:Object.keys(p.ach||{}).length,notes:(g.notes||{})[i]||[],
         hist:(S.nwHistory||[]).map(h=>h.vals[i]||0)}))});return}
     if(M!=='POST'){json(res,{error:'Bad request'},400);return}
     if(op==='note'&&M==='POST'){if(!me.isAdmin&&!me.isCoach){json(res,{error:'Coaches only.'},403);return}const np=+b.pid,txt=String(b.text||'').trim().slice(0,600);if(!g.players[np]||!txt){json(res,{error:'Nothing to save.'});return}
       g.notes=g.notes||{};(g.notes[np]=g.notes[np]||[]).push({by:me.name,text:txt,t:Date.now()});save('game',g.id);mailPlayers(g,[np],'EMPIRE: a note from '+me.name,'Hi {name}, '+me.name+' left you a coaching note in '+g.name+':\n\n'+txt);json(res,{ok:true});return}
+    if(op==='admin'&&M==='POST'){if(!me.isAdmin){json(res,{error:'Admins only.'},403);return}
+      if(b.op==='cash'){const amt=Math.round(+b.amt)||0,tp=+b.pid;withGame(g,S=>{if(S.players[tp]){S.players[tp].cash+=amt;(S.players[tp].advNews=S.players[tp].advNews||[]).unshift('Admin adjustment: '+(amt>=0?'+':'')+'$'+Math.round(amt/1000)+'k')}});json(res,{ok:true});return}
+      if(b.op==='ff'){const n=Math.max(1,Math.min(60,Math.round(+b.n)||1));let steps=0;G.loadS(g.S);const target=G.getS().year+n;while(g.status==='active'&&steps++<n*12){G.loadS(g.S);if(G.getS().year>=target)break;autoStep(g)}json(res,{ok:true,year:g.sum.year});return}
+      json(res,{error:'Unknown tool.'});return}
     if(op==='pause'&&M==='POST'){if(!me.isAdmin){json(res,{error:'Admins only.'},403);return}if(g.paused){g.paused=false;g.deadline=Date.now()+(g.pausedLeft||H)}else{g.paused=true;g.pausedLeft=Math.max(H,(g.deadline||0)-Date.now())}save('game',g.id);json(res,{game:gameCard(g,me)});return}
     if(op==='addplayer'&&M==='POST'){if(!me.isAdmin||g.status!=='active'){json(res,{error:'Admins only.'},403);return}const u=mem.user.get(+b.uid);if(!u||pidIn(g,u)>=0||g.players.length>=10){json(res,{error:'Cannot add that player.'});return}
       G.newGame([u.name],[u.age||0],1,0,[],g.sum.timescale);const np=JSON.parse(G.dumpS()).players[0];G.loadS(g.S);const S=G.getS();np.id=S.players.length;
@@ -271,7 +284,7 @@ const server=http.createServer(async(req,res)=>{try{
   }
   json(res,{error:'Not found'},404);
 }catch(e){console.error('request error',e);try{json(res,{error:'Server error'},500)}catch(_){}}});
-async function boot(){await initStore();
+async function boot(){await initStore();initPush();
   for(const g of mem.game.values())if(g.status==='active'&&g.deadline&&g.deadline<Date.now())g.deadline=Date.now()+H*g.cfg.phaseH/2;// woke up late: give a grace window
   server.listen(PORT,'0.0.0.0',()=>console.log('\n  EMPIRE server running on port '+PORT+' — storage: '+backend.name+'\n'));}
 if(require.main===module)boot();else module.exports={boot,server,mem,G,tick};
