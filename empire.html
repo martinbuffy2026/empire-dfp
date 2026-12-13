@@ -540,7 +540,7 @@ function tline(s){
 }
 
 /* ===================== CONFIG ===================== */
-const VERSION='v28 · DFP team edition';
+const VERSION='v29 · DFP team edition';
 const K=1000,RETIRE=75,MAXBIZ=10,MAXPLAYERS=10;
 const PEER_OPTS={debug:0,config:{iceServers:[
   {urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},
@@ -2576,7 +2576,7 @@ const FP_DIV={ext:{name:'Extinguishers & emergency lights',cost:0,val:4*K,techs:
 const FP_TECH_WAGE=72*K,FP_TECH_CAP=45,FP_VAN_LEASE=14*K,FP_VAN_BUY=48*K;
 function advOn(){return !!(S&&S.adv)}
 function advInit(){
-  if(!S.mk){S.mk={};Object.keys(ADV_SECTORS).forEach(k=>S.mk[k]={px:100,chg:0})}
+  if(!S.mk)S.mk={};Object.keys(ADV_SECTORS).forEach(k=>{if(!S.mk[k])S.mk[k]={px:100,chg:0}});
   P().forEach(p=>{if(p.credit==null)p.credit=680;p.port=p.port||{};p.bonds=p.bonds||[];p.decisions=p.decisions||[];p.advNews=p.advNews||[];
     p.bizzes.forEach(advBizInit)});
 }
@@ -2588,18 +2588,18 @@ const myTurnP=pid=>{const p=P()[pid];return(p&&S.screen==='act'&&p===actor()&&!p
 function advNews(p,txt){p.advNews.unshift(txt);if(p.advNews.length>12)p.advNews.pop();log(p.name+': '+txt)}
 /* ---- business operations ---- */
 function fpContractValue(b){const f=b.fp;let v=0;Object.keys(f.div).forEach(k=>{if(f.div[k])v+=FP_DIV[k].val});return v*ADV_PRICE[f.rate].m}
-function fpCapacity(b){const f=b.fp;const vansShort=Math.max(0,f.techs-f.vans);return Math.round((f.techs-vansShort*.5)*FP_TECH_CAP)}
+function fpCapacity(b){const f=b.fp;const vansShort=Math.max(0,f.techs-f.vans);return Math.round((f.techs-vansShort*.5)*FP_TECH_CAP*(1+(f.capBonus||0)))}
 function advRivals(b){const out=[];P().forEach(o=>o.bizzes.forEach(x=>{if(x!==b&&x.type===b.type)out.push(x)}));return out}
 function advPull(b){const o=b.ops;return Math.max(5,o.sat)*ADV_PRICE[o.price].pull}
 function advShare(b){const r=advRivals(b);if(!r.length)return 1;const all=[b,...r].map(advPull);const avg=all.reduce((s,x)=>s+x,0)/all.length;
   return Math.max(.75,Math.min(1.25,advPull(b)/avg))}
 function advRevMult(p,b){if(!advOn())return 1;advBizInit(b);const o=b.ops;
-  return ADV_PRICE[o.price].m*(.8+o.sat/250)*advShare(b)*(1+(o.bonus||0))*(1-(o.hit||0))}
-function advWageMult(b){return advOn()&&b.ops?ADV_WAGE[b.ops.wages].m:1}
+  return ADV_PRICE[o.price].m*(.8+o.sat/250)*advShare(b)*(1+(o.bonus||0))*(1-(o.hit||0))*deepRevMult(p,b)}
+function advWageMult(b){return advOn()&&b.ops?ADV_WAGE[b.ops.wages].m*(dScen().wage||1):1}
 /* Fire protection: revenue comes from the contract book, capped by tech capacity. */
 function fpIncome(p,b,ts,L){
   const f=b.fp;const cap=fpCapacity(b);const served=Math.min(f.contracts,cap);
-  const insp=Math.round(served*fpContractValue(b)*(.8+b.ops.sat/250)*advShare(b)*ts);
+  const insp=Math.round(served*fpContractValue(b)*(.8+b.ops.sat/250)*advShare(b)*deepRevMult(p,b)*(1+(b.ops.bonus||0))*(1-(b.ops.hit||0))*ts);
   // Inspections find deficiencies: repair work adds about 35% on top (more with better quality and reputation).
   const repairs=Math.round(insp*(.25+b.ops.quality*.02+f.rep/1000));const rev=insp+repairs;
   const collected=Math.round(rev*.85+f.ar*(f.collect?1:.95)),bad=f.collect?0:Math.round(f.ar*.05);
@@ -2634,6 +2634,7 @@ function advIncome(){
       if(bd.yrs<=1e-6){p.cash+=bd.amt;L.push([`${t(B.name)} matured — principal returned`,bd.amt]);bd.amt=0}});
     p.bonds=p.bonds.filter(bd=>bd.amt>0);
     // Holding company: tax deferral on business profit
+    deepIncome(p);
     if(p.holdco){const prof=p.bizzes.reduce((s,b)=>s+Math.max(0,b.yr.rev-b.yr.exp),0);const r=Math.round(prof*.06);if(r>0){p.cash+=r;L.push(['Holding company tax deferral',r])}}
   });
 }
@@ -2648,12 +2649,13 @@ function advStartYear(){
     p.bizzes.forEach(b=>{advBizInit(b);const o=b.ops;o.hit=0;
       const morT=55+ADV_WAGE[o.wages].mor+(o.trained?15:0);o.trained=0;o.morale=Math.round(o.morale+(morT-o.morale)*.5);
       const satT=50+(o.quality-3)*10+ADV_PRICE[o.price].sat+(o.morale-50)/4+(b.type==='fire'?(b.fp.rep-50)/5:0);o.sat=Math.max(0,Math.min(100,Math.round(o.sat+(satT-o.sat)*.5)));
-      if(o.morale<35&&b.employees.length&&Math.random()<.35){const e=b.employees.pop();advNews(p,tf('Low morale: a {0} quit {1}.',e.name,bizName(b)))}
+      if(o.morale<35&&b.employees.length&&Math.random()<(p.ins&&p.ins.key?.15:.35)){const e=b.employees.pop();advNews(p,tf('Low morale: a {0} quit {1}.',e.name,bizName(b)))}
       if(b.type==='fire')b.fp.rep=Math.max(0,Math.min(100,Math.round(b.fp.rep+(o.sat-b.fp.rep)*.3)));
     });
     // credit score
     const nw=netWorth(p),debt=debtOf(p);let d=10;if(p.cash<0)d-=45;if(nw>0&&debt/Math.max(1,nw+debt)>.6)d-=25;if(p.bankruptYear===S.year-1)p.credit=450;
     if(p.holdco)d+=3;p.credit=Math.max(300,Math.min(900,(p.credit||680)+d));
+    deepStartYear(p);
     if(p.bizzes.length&&Math.random()<.7)advEvent(p);
   });
 }
@@ -2662,10 +2664,10 @@ const ADV_EVENTS=[
   (p,b)=>{if(b.ops.quality>=4){b.ops.sat=Math.min(100,b.ops.sat+15);return tf('{0} got a glowing review that went viral. Satisfaction up.',bizName(b))}b.ops.sat=Math.max(0,b.ops.sat-12);return tf('A bad review of {0} went viral. Satisfaction down.',bizName(b))},
   (p,b)=>{if(b.ops.quality<=2){const c=20*K*b.level;p.cash-=c;return tf('{0} failed a safety inspection: fined {1}.',bizName(b),fmt(c))}b.ops.sat=Math.min(100,b.ops.sat+5);return tf('{0} passed a surprise safety inspection with flying colours.',bizName(b))},
   (p,b)=>{const c=10*K*b.level;p.cash-=c;return tf('Supplier shortage hit {0}: {1} in rush orders.',bizName(b),fmt(c))},
-  (p,b)=>{const c=insured(p)?8*K:35*K;p.cash-=c;return tf('Cyber attack on {0}: cost {1}{2}.',bizName(b),fmt(c),insured(p)?' '+t('(insurance covered most of it)'):'')},
-  (p,b)=>{const c=Math.round(15*K*b.level*(b.ops.quality>=4?.5:1));p.cash-=c;return tf('Equipment failure at {0}: {1} in repairs.',bizName(b),fmt(c))},
+  (p,b)=>{const ok=insured(p)||(p.ins&&p.ins.liab);const c=ok?8*K:35*K;p.cash-=c;return tf('Cyber attack on {0}: cost {1}{2}.',bizName(b),fmt(c),ok?' '+t('(insurance covered most of it)'):'')},
+  (p,b)=>{const c=Math.round(15*K*b.level*(b.ops.quality>=4?.5:1)*(p.ins&&p.ins.prop?.4:1));p.cash-=c;return tf('Equipment failure at {0}: {1} in repairs.',bizName(b),fmt(c))},
   (p,b)=>{b.ops.sat=Math.min(100,b.ops.sat+10);return tf('{0} won an industry award.',bizName(b))},
-  (p,b)=>{if(b.ops.quality<=2){const c=40*K;p.cash-=c;return tf('A customer sued {0} over poor work: settled for {1}.',bizName(b),fmt(c))}return tf('A customer lawsuit against {0} was dismissed.',bizName(b))},
+  (p,b)=>{if(b.ops.quality<=2){const c=p.ins&&p.ins.liab?10*K:40*K;p.cash-=c;return tf('A customer sued {0} over poor work: settled for {1}.',bizName(b),fmt(c))}return tf('A customer lawsuit against {0} was dismissed.',bizName(b))},
   (p,b)=>{const r=drawCustomer(p,b);return r.ok?tf('{0} landed a new client: {1}.',bizName(b),r.c.name):tf('{0} was offered a client but had no room for them.',bizName(b))},
   (p,b)=>{if(b.ops.wages==='low'){b.ops.morale=Math.max(0,b.ops.morale-15);return tf('Staff at {0} are upset about low pay. Morale down.',bizName(b))}b.ops.morale=Math.min(100,b.ops.morale+5);return tf('Your fair pay at {0} is noticed. Morale up.',bizName(b))},
   (p,b)=>{if(b.type!=='fire')return null;const n=3+Math.floor(Math.random()*6);b.fp.contracts+=n;b.fp.won+=n;return tf('A property manager moved {0} buildings to {1}.',n,bizName(b))},
@@ -2691,8 +2693,8 @@ function advEvent(p){const b=advPickBiz(p);if(!b)return;advBizInit(b);
   for(let i=0;i<4;i++){const e=ADV_EVENTS[Math.floor(Math.random()*ADV_EVENTS.length)];const msg=e(p,b);if(msg){advNews(p,msg);return}}
 }
 function advWorth(p){if(!advOn())return 0;let n=0;Object.keys(p.port||{}).forEach(k=>n+=(p.port[k]||0)*S.mk[k].px);(p.bonds||[]).forEach(b=>n+=b.amt);
-  p.bizzes.forEach(b=>{if(b.fp)n+=b.fp.owned*FP_VAN_BUY*.5+b.fp.ar});return Math.round(n)}
-function advRateAdj(p){if(!advOn()||p.credit==null)return 0;return (700-p.credit)/10000}
+  p.bizzes.forEach(b=>{if(b.fp)n+=b.fp.owned*FP_VAN_BUY*.5+b.fp.ar});n+=deepWorth(p);return Math.round(n)}
+function advRateAdj(p){if(!advOn()||p.credit==null)return 0;return (700-p.credit)/10000+(dScen().rate||0)}
 /* ---- actions ---- */
 const ADV_ACT={
   advOps(pid,bi,key,val){const p=myTurnP(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b)return;advBizInit(b);
@@ -2701,7 +2703,7 @@ const ADV_ACT={
   advTrain(pid,bi){const p=turnOf(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b)return;advBizInit(b);const c=5*K*Math.max(1,b.employees.length+(b.fp?b.fp.techs:0));if(p.cash<c||b.ops.trained)return;
     p.cash-=c;p.actions--;b.ops.trained=1;b.ops.morale=Math.min(100,b.ops.morale+15);if(b.fp)b.fp.rep=Math.min(100,b.fp.rep+5);advNews(p,tf('Ran a training program at {0} ({1}).',bizName(b),fmt(c)))},
   fpSales(pid,bi){const p=turnOf(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b||!b.fp)return;const c=6*K;if(p.cash<c)return;p.cash-=c;p.actions--;const f=b.fp;
-    const quotes=20+b.level*6;const win=Math.max(.05,Math.min(.7,.25+ADV_PRICE[f.rate].win/100+(f.rep-50)/250));let n=0;for(let i=0;i<quotes;i++)if(Math.random()<win)n++;
+    const quotes=20+b.level*6;const win=Math.max(.05,Math.min(.75,.25+ADV_PRICE[f.rate].win/100+(f.rep-50)/250+((b.ops.staff&&b.ops.staff.est)||0)*.08));let n=0;for(let i=0;i<quotes;i++)if(Math.random()<win)n++;
     f.contracts+=n;f.won+=n;advNews(p,tf('Sales push: sent {0} quotes, won {1} new contracts ({2}% win rate).',quotes,n,Math.round(win*100)))},
   fpHire(pid,bi){const p=turnOf(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b||!b.fp)return;const c=8*K;if(p.cash<c)return;p.cash-=c;p.actions--;b.fp.techs++;advNews(p,tf('Hired a technician for {0}.',bizName(b)))},
   fpLay(pid,bi){const p=myTurnP(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b||!b.fp||b.fp.techs<=1)return;b.fp.techs--;b.ops.morale=Math.max(0,b.ops.morale-10);advNews(p,tf('Laid off a technician at {0}.',bizName(b)))},
@@ -2726,6 +2728,97 @@ const ADV_ACT={
     advNews(p,tf('You started a price war in {0}.',BIZ[b.type].name))},
 };
 Object.assign(ACT,ADV_ACT);
+
+/* ===================== ADVANCED MODE: DEEP OPTIONS (engine) ===================== */
+Object.assign(ADV_SECTORS,{gold:{name:'Gold',vol:.12,div:0,link:null},oil:{name:'Crude oil',vol:.26,div:0,link:'energy'},crypto:{name:'Crypto',vol:.65,div:0,link:'tech'}});
+const D_SCEN={none:{name:'Normal economy'},recession:{name:'Long recession (first 3 years)',rev:.85,yrs:3},boom:{name:'Economic boom (first 3 years)',rev:1.12,yrs:3},
+  highrates:{name:'High interest rates (whole game)',rate:.03},labour:{name:'Labour shortage (whole game)',wage:1.2,mor:-10},techboom:{name:'Tech boom (first 5 years)',tech:1.25,yrs:5}};
+const D_ROLES={sales:{name:'Sales rep',wage:65*K,desc:'+4% revenue each'},est:{name:'Estimator',wage:70*K,desc:'+8% quote win rate (fire) or +3% revenue'},
+  admin:{name:'Office admin',wage:50*K,desc:'Collects invoices automatically, +3 morale'},svc:{name:'Service manager',wage:95*K,desc:'+20% technician capacity, +5 satisfaction'}};
+const D_SEG={residential:{name:'Residential',m:.92,desc:'Steady, lower prices'},commercial:{name:'Commercial',m:1,desc:'Balanced'},industrial:{name:'Industrial',m:1.15,desc:'Bigger jobs, bigger swings'},government:{name:'Government',m:1.08,desc:'Reliable but slow to pay'}};
+const D_CITIES={edmonton:{name:'Edmonton',cost:120*K,m:.14},reddeer:{name:'Red Deer',cost:60*K,m:.06},lethbridge:{name:'Lethbridge',cost:60*K,m:.06},vancouver:{name:'Vancouver',cost:250*K,m:.2}};
+const D_DEV={fourplex:{name:'Fourplex',cost:900*K,yrs:2,val:1.25},condo:{name:'Condo building',cost:3.2*M_(),yrs:3,val:1.3},industrial:{name:'Industrial units',cost:1.5*M_(),yrs:2,val:1.28}};
+function M_(){return 1000*K}
+const D_LIFE={frugal:{name:'Frugal',m:.75},normal:{name:'Comfortable',m:1},lavish:{name:'Lavish',m:1.6}};
+const D_INS={liab:{name:'Liability',cost:8*K},prop:{name:'Property & equipment',cost:6*K},key:{name:'Key person',cost:5*K}};
+const D_ACH={firstbiz:'Opened a first business',million:'Net worth $1M',ten:'Net worth $10M',fifty:'Net worth $50M',debtfree:'Debt-free business owner',five:'Five businesses',
+  fire100:'100 fire protection contracts',quiz:'Quiz master (10 right)',giver:'Philanthropist ($100k given)',ipo:'Took a company public',franchise:'Franchisor',ceo:'Hired a CEO',dev:'Completed a development',jv:'Joint venture partner'};
+function dScen(){return D_SCEN[S.scen]||D_SCEN.none}
+function dScenActive(){const s=dScen();return !s.yrs||elapsedYears()<=s.yrs}
+function dInit(p){p.ins=p.ins||{};p.dev=p.dev||[];p.jv=p.jv||[];p.jvOffers=p.jvOffers||[];p.ach=p.ach||{};p.life=p.life||'normal';p.given=p.given||0;p.brand=p.brand||0}
+function dBiz(b){advBizInit(b);const o=b.ops;o.staff=o.staff||{};o.cities=o.cities||[];o.seg=o.seg||'commercial';o.sup=o.sup||'float';o.fr=o.fr||0}
+function deepRevMult(p,b){dInit(p);dBiz(b);const o=b.ops;let m=D_SEG[o.seg].m;
+  o.cities.forEach(c=>m+=D_CITIES[c].m);m+=(o.staff.sales||0)*.04+(b.type!=='fire'?(o.staff.est||0)*.03:0);m+=(o.syn||0);
+  if(S.timescale==='month'){const mo=(S.year-1)%12;const winter=mo>=11||mo<=1,summer=mo>=5&&mo<=7;
+    if(winter&&['retail','food','hotel','build'].includes(b.type))m-=.15;if(winter&&b.type==='energy')m+=.1;if(summer&&['build','hotel','food'].includes(b.type))m+=.12;}
+  const sc=dScen();if(dScenActive()){if(sc.rev)m*=sc.rev;if(sc.tech&&b.type==='tech')m*=sc.tech}
+  m*=1+Math.min(.15,(p.brand||0)/200);
+  return Math.max(.3,m)}
+function dLine(p,label,v){if(!v)return;p.cash+=v;p.lines.push([label,v])}
+function deepIncome(p){dInit(p);const ts=TS();
+  p.bizzes.forEach(b=>{dBiz(b);const o=b.ops;const nm=bizName(b);
+    if(o.ceo){const c=Math.round(150*K*ts);b.yr.exp+=c;dLine(p,nm+' CEO salary',-c)}
+    let w=0;Object.keys(o.staff).forEach(k=>w+=(o.staff[k]||0)*D_ROLES[k].wage);w=Math.round(w*ADV_WAGE[o.wages].m*(dScen().wage||1)*ts);if(w){b.yr.exp+=w;dLine(p,nm+' specialist staff',-w)}
+    if(o.fr){const r=Math.round(o.fr*baseRevenue(b)*.06*ts);b.yr.rev+=r;dLine(p,nm+` franchise royalties (${o.fr})`,r)}
+    if(o.sup==='locked'){const s=Math.round(b.yr.rev*.04*.6);dLine(p,nm+' locked supplier pricing',s)}else{const s=Math.round(b.yr.rev*(Math.random()-.5)*.08*.6);if(s)dLine(p,nm+(s>0?' supplier prices fell':' supplier prices rose'),s)}
+    if(o.seg==='government'&&b.yr.rev>0){const lag=Math.round(b.yr.rev*.04);dLine(p,nm+' government payment delays',-lag)}
+    if(o.seg==='industrial'&&Math.random()<.2*ts){const sw=Math.round(b.yr.rev*.1*(Math.random()<.5?-1:1));dLine(p,nm+(sw>0?' industrial project bonus':' industrial project cancelled'),sw)}
+    if(o.staff.admin&&b.fp)b.fp.collect=1;
+    const pub=(b.shareholders||[]).find(x=>x.pid===-2);if(pub){const dv=Math.round(bizValue(b)*pub.pct*.03*ts);dLine(p,nm+' dividends to public shareholders',-dv)}
+  });
+  // personal life
+  const lc=Math.round(livingCost(p)*TS()*(D_LIFE[p.life].m-1));if(lc)dLine(p,p.life==='lavish'?'Lavish lifestyle':'Frugal living savings',-lc);
+  let prem=0;Object.keys(p.ins).forEach(k=>{if(p.ins[k])prem+=D_INS[k].cost});prem=Math.round(prem*ts);if(prem)dLine(p,'Insurance premiums',-prem);
+  // developments
+  p.dev.forEach(d=>{d.left-=ts;if(d.left<=1e-6&&!d.done){d.done=1;const D=D_DEV[d.kind];let cost=d.cost;if(Math.random()<.25){const over=Math.round(cost*.15);p.cash-=over;p.lines.push([D.name+' cost overrun',-over])}
+    const sale=Math.round(d.cost*D.val*(0.85+Math.random()*.3)*S.propIdx);dLine(p,D.name+' completed and sold',sale);p.ach.dev=p.ach.dev||S.year;advNews(p,tf('Your {0} project finished and sold for {1}.',t(D.name),fmt(sale)))}});
+  p.dev=p.dev.filter(d=>!d.done);
+  // joint ventures
+  p.jv.forEach(j=>{const r=Math.round(j.amt*(.04+Math.random()*.16)*ts);dLine(p,'Joint venture with '+j.with+' profit share',r);j.yrs-=ts;if(j.yrs<=1e-6){dLine(p,'Joint venture with '+j.with+' wound up — capital returned',j.amt);j.amt=0}});
+  p.jv=p.jv.filter(j=>j.amt>0);
+}
+function deepStartYear(p){dInit(p);
+  p.bizzes.forEach(b=>{dBiz(b);if(b.ops.ceo)p.actions+=S.timescale==='month'?0:1;if(b.ops.staff.admin)b.ops.morale=Math.min(100,b.ops.morale+3);if(b.ops.staff.svc)b.ops.sat=Math.min(100,b.ops.sat+5);if(b.ops.esop)b.ops.morale=Math.max(b.ops.morale,55);
+    if(dScen().mor)b.ops.morale=Math.max(0,b.ops.morale+dScen().mor/4)});
+  if(p.vacation){p.vacation=0;p.actions+=1}
+  p.brand=Math.max(0,(p.brand||0)*.9);
+  const nw=netWorth(p);const A=(k)=>{if(!p.ach[k]){p.ach[k]=S.year;advNews(p,tf('Achievement unlocked: {0}',t(D_ACH[k])))}};
+  if(p.bizzes.length)A('firstbiz');if(nw>=1e6)A('million');if(nw>=1e7)A('ten');if(nw>=5e7)A('fifty');if(p.bizzes.length&&!p.loans.length)A('debtfree');if(p.bizzes.length>=5)A('five');
+  if(p.bizzes.some(b=>b.fp&&b.fp.contracts>=100))A('fire100');if((p.quizOK||0)>=10)A('quiz');if(p.given>=100*K)A('giver');if(p.bizzes.some(b=>(b.shareholders||[]).some(x=>x.pid===-2)))A('ipo');
+  if(p.bizzes.some(b=>b.ops&&b.ops.fr))A('franchise');if(p.bizzes.some(b=>b.ops&&b.ops.ceo))A('ceo');if(p.ach.dev)A('dev');if(p.jvAch)A('jv');
+}
+function deepWorth(p){dInit(p);let n=0;p.dev.forEach(d=>n+=d.cost);p.jv.forEach(j=>n+=j.amt);return n}
+const tp=pid=>turnOf(pid),fp_=pid=>myTurnP(pid);
+const DEEP_ACT={
+  dCEO(pid,bi){const p=fp_(pid);const b=p&&p.bizzes[bi];if(!advOn()||!b)return;dBiz(b);b.ops.ceo=b.ops.ceo?0:1;advNews(p,b.ops.ceo?tf('Hired a CEO to run {0}.',bizName(b)):tf('Let the CEO of {0} go.',bizName(b)))},
+  dFranchise(pid,bi){const p=tp(pid);const b=p&&p.bizzes[bi];if(!advOn()||!b||b.level<3)return;dBiz(b);if(b.ops.fr>=b.level*2||p.cash<50*K)return;p.cash-=50*K;p.actions--;b.ops.fr++;if(b.ops.quality<3)b.ops.sat=Math.max(0,b.ops.sat-4);advNews(p,tf('Sold a franchise of {0}.',bizName(b)))},
+  dIPO(pid,bi){const p=tp(pid);const b=p&&p.bizzes[bi];if(!advOn()||!b||b.level<4||(b.shareholders||[]).some(x=>x.pid===-2)||ownPct(b)<.4)return;const v=Math.round(bizValue(b)*.3*1.2);
+    b.shareholders=b.shareholders||[];b.shareholders.push({pid:-2,pct:.3});p.cash+=v;p.actions--;advNews(p,tf('Took {0} public: sold 30% for {1}. Public shareholders now expect a 3% yearly dividend.',bizName(b),fmt(v)))},
+  dMerge(pid,a,c){const p=tp(pid);if(!advOn()||!p||a===c)return;const A=p.bizzes[a],B=p.bizzes[c];if(!A||!B||p.cash<40*K)return;dBiz(A);dBiz(B);p.cash-=40*K;p.actions--;
+    const keep=A.level>=B.level?A:B,gone=keep===A?B:A;keep.customers.push(...gone.customers.splice(0));while(keep.customers.length>bizSlots(keep))S.cDisc.push(keep.customers.pop());keep.employees.push(...gone.employees);keep.ops.syn=(keep.ops.syn||0)+.1;
+    p.bizzes.splice(p.bizzes.indexOf(gone),1);advNews(p,tf('Merged {0} into {1}: +10% efficiency.',bizName(gone),bizName(keep)))},
+  dRole(pid,bi,k,d){const p=fp_(pid);const b=p&&p.bizzes[bi];if(!advOn()||!b||!D_ROLES[k])return;dBiz(b);const n=(b.ops.staff[k]||0)+(d>0?1:-1);if(n<0||n>5)return;b.ops.staff[k]=n;
+    if(k==='svc'&&b.fp)b.fp.capBonus=n*.2},
+  dESOP(pid,bi){const p=tp(pid);const b=p&&p.bizzes[bi];if(b)dBiz(b);if(!advOn()||!b||b.ops.esop||ownPct(b)<.1)return;b.shareholders=b.shareholders||[];b.shareholders.push({pid:-3,pct:.05});b.ops.esop=1;b.ops.morale=Math.min(100,b.ops.morale+25);p.actions--;advNews(p,tf('Gave staff of {0} a 5% stock option pool. Morale up.',bizName(b)))},
+  dRnD(pid,bi){const p=tp(pid);const b=p&&p.bizzes[bi];if(b)dBiz(b);if(!advOn()||!b||p.cash<50*K)return;p.cash-=50*K;p.actions--;
+    if(Math.random()<.3){b.ops.bonus=(b.ops.bonus||0)+.15;advNews(p,tf('R&D breakthrough at {0}: +15% revenue for good!',bizName(b)))}else{b.ops.sat=Math.min(100,b.ops.sat+3);advNews(p,tf('R&D at {0} produced small improvements.',bizName(b)))}},
+  dCity(pid,bi,c){const p=tp(pid);const b=p&&p.bizzes[bi];const C=D_CITIES[c];if(!advOn()||!b||!C)return;dBiz(b);if(b.ops.cities.includes(c)||p.cash<C.cost*b.level)return;p.cash-=C.cost*b.level;p.actions--;b.ops.cities.push(c);advNews(p,tf('{0} expanded to {1}.',bizName(b),t(C.name)))},
+  dSet(pid,bi,k,v){const p=fp_(pid);const b=p&&p.bizzes[bi];if(!advOn()||!b)return;dBiz(b);if(k==='seg'&&D_SEG[v])b.ops.seg=v;if(k==='sup'&&(v==='float'||v==='locked'))b.ops.sup=v},
+  dCorpBond(pid,bi){const p=fp_(pid);const b=p&&p.bizzes[bi];if(!advOn()||!b||b.ops.bonded||b.level<3)return;const amt=Math.round(bizValue(b)*.2/K)*K;if(amt<50*K)return;b.ops.bonded=1;p.cash+=amt;p.loans.push({lender:null,bal:amt,rate:.065+advRateAdj(p),yrs:7,bond:true});advNews(p,tf('{0} issued {1} of company bonds at a fixed rate.',bizName(b),fmt(amt)))},
+  dRefi(pid,li){const p=fp_(pid);const l=p&&p.loans[li];if(!advOn()||!l||l.lender!=null)return;const fee=Math.round(l.bal*.02);if(p.cash<fee)return;p.cash-=fee;l.rate=loanRate(p);advNews(p,tf('Refinanced a loan to {0}% for a {1} fee.',(l.rate*100).toFixed(1),fmt(fee)))},
+  dDevelop(pid,k){const p=tp(pid);const D=D_DEV[k];if(!advOn()||!p||!D||p.cash<D.cost)return;dInit(p);p.cash-=D.cost;p.actions--;p.dev.push({kind:k,cost:D.cost,left:D.yrs});advNews(p,tf('Started building a {0}.',t(D.name)))},
+  dLife(pid,v){const p=fp_(pid);if(!advOn()||!p||!D_LIFE[v])return;dInit(p);p.life=v},
+  dVacation(pid){const p=tp(pid);if(!advOn()||!p||p.vacation||p.cash<15*K)return;p.cash-=15*K;p.actions--;p.vacation=1;advNews(p,t('Booked a vacation: you come back rested with an extra action next period.'))},
+  dIns(pid,k){const p=fp_(pid);if(!advOn()||!p||!D_INS[k])return;dInit(p);p.ins[k]=p.ins[k]?0:1},
+  dDonate(pid,amt){const p=fp_(pid);amt=Math.round(+amt);if(!advOn()||!p||!(amt>=5*K)||p.cash<amt)return;dInit(p);p.cash-=amt;p.taxable=Math.max(0,(p.taxable||0)-amt);p.given+=amt;p.brand+=amt/(10*K);advNews(p,tf('Donated {0} to charity. Your brand and reputation grew.',fmt(amt)))},
+  dJVPropose(pid,oid,amt){const p=fp_(pid);const o=P()[oid];amt=Math.round(+amt);if(!advOn()||!p||!o||o===p||!(amt>=50*K)||p.cash<amt)return;dInit(o);
+    o.jvOffers.push({from:pid,amt,yrs:5});advNews(o,tf('{0} proposed a {1} joint venture (each side puts in {1}).',p.name,fmt(amt)));
+    if(o.bot&&botDiff(o)!=='easy'&&o.cash>amt*2)ACT.dJVAnswer(oid,o.jvOffers.length-1,1,true)},
+  dJVAnswer(pid,i,yes,bot){const p=bot?P()[pid]:fp_(pid);if(!advOn()||!p)return;dInit(p);const off=p.jvOffers[i];if(!off)return;p.jvOffers.splice(i,1);const o=P()[off.from];if(!yes||!o){if(o)advNews(o,tf('{0} declined your joint venture.',p.name));return}
+    if(p.cash<off.amt||o.cash<off.amt){advNews(p,t('The joint venture fell through — not enough cash.'));return}dInit(o);
+    p.cash-=off.amt;o.cash-=off.amt;p.jv.push({with:o.name,amt:off.amt,yrs:off.yrs});o.jv.push({with:p.name,amt:off.amt,yrs:off.yrs});p.jvAch=o.jvAch=1;advNews(p,tf('Joint venture with {0} launched.',o.name));advNews(o,tf('Joint venture with {0} launched.',p.name))},
+};
+Object.assign(ACT,DEEP_ACT);
 
 /* ===================== COACHING QUIZ (engine) ===================== */
 const QUIZ=[
@@ -3425,7 +3518,7 @@ function bizPanel(p){
     <div class="row"><span class="l">${t("Customers")}<small>${b.customers.length} ${t("of")} ${bizSlots(b)} ${t("slots")}${b.customers.some(c=>c.loyal)?' · '+tf("{0} loyal",b.customers.filter(c=>c.loyal).length):''}</small></span><span class="v">${fmt(custRevenue(b))}/${t("yr")}</span></div>
     ${b.customers.length?`<div class="row small"><span class="l" style="opacity:.8">${customerSummary(b)}</span></div>`:''}
     <div class="row"><span class="l">${t("Employees")}${b.employees.length?`<small>${t("wages")} ${fmt(empWage(b))}/${t("yr")} · +${fmt(empRev(b))} ${t("revenue")}</small>`:''}</span><span class="v wrap">${b.employees.length?b.employees.map(e=>t(e.name)).join(', '):t('none')}</span></div>
-    ${(b.shareholders&&b.shareholders.length)?`<div class="row"><span class="l">${t("Partners & shareholders")}</span><span class="v wrap">${b.shareholders.map(x=>`${x.pid===-1?t("Silent partner"):esc(P()[x.pid].name)} ${pct(x.pct)}`).join(', ')}</span></div>`:''}
+    ${(b.shareholders&&b.shareholders.length)?`<div class="row"><span class="l">${t("Partners & shareholders")}</span><span class="v wrap">${b.shareholders.map(x=>`${x.pid===-1?t("Silent partner"):x.pid===-2?t("Public shareholders"):x.pid===-3?t("Employee stock pool"):esc(P()[x.pid].name)} ${pct(x.pct)}`).join(', ')}</span></div>`:''}
     <div class="row"><span class="l">${t("Next level:")} ${t(nx.name)}<small>${t("Cost")} ${fmt(nx.cost)}${nx.emp?` · ${t("needs")} ${nx.emp}`:''}${nx.slots?` · ${nx.slots} slots · ${fmt(nx.base)} base`:'`'}</small></span><span class="v">${fmt(nx.cost)}</span></div>
     <div class="grid2" style="margin-top:8px">
       ${opt(t('Upgrade'),t('to')+' '+t(nx.name),fmt(nx.cost),`dispatch('upgrade',${bi})`,!p.actions||p.cash<nx.cost||b.employees.length<nx.emp)}
@@ -4081,9 +4174,11 @@ function advOpsCard(p,b,bi){advBizInit(b);const o=b.ops;const r=advRivals(b);
     ${r.length?opt(t('Start a price war'),t('Rivals −15% revenue, you −5%'),'',`dispatch('advPriceWar',${bi})`,!p.actions):''}
     ${fpBlock}</div>`}
 function advScreen(){const p=P()[NET.pid!=null&&NET.mode==='net'?NET.pid:actor().id];advInit();const mine=p===actor()&&S.screen==='act'&&!p.turnDone;
-  const tabs=[['ops',t('Operations')],['money',t('Markets & finance')],['news',t('Events')+((p.decisions||[]).length?` (${p.decisions.length})`:'')],['rivals',t('Rivals')]];
+  const tabs=[['ops',t('Operations')],['grow',t('Growth')],['money',t('Markets & finance')],['life',t('Life')],['news',t('Events')+((p.decisions||[]).length?` (${p.decisions.length})`:'')],['rivals',t('Rivals')]];
   let body='';
-  if(_advTab==='ops')body=p.bizzes.length?p.bizzes.map((b,bi)=>advOpsCard(p,b,bi)).join(''):`<div class="status">${t("You have no businesses yet. Launch one from your turn screen. The Fire Protection Co. has the deepest operations.")}</div>`;
+  if(_advTab==='grow')body=deepGrow(p);
+  else if(_advTab==='life')body=deepLife(p);
+  else if(_advTab==='ops')body=p.bizzes.length?p.bizzes.map((b,bi)=>advOpsCard(p,b,bi)).join(''):`<div class="status">${t("You have no businesses yet. Launch one from your turn screen. The Fire Protection Co. has the deepest operations.")}</div>`;
   else if(_advTab==='money'){
     body=`<div class="card" style="text-align:left"><h3>${t("Stock market by sector")}</h3>${Object.keys(ADV_SECTORS).map(k=>{const m=S.mk[k],n=p.port[k]||0;
       return `<div class="row"><span class="l">${t(ADV_SECTORS[k].name)}<small>$${m.px.toFixed(2)} ${t("per share")} · <span class="${m.chg>=0?'':'neg'}">${m.chg>=0?'+':''}${Math.round(m.chg*100)}%</span> · ${t("dividend")} ${(ADV_SECTORS[k].div*100).toFixed(1)}% · ${t("you own")} ${n} (${fmt(n*m.px)})</small></span>
@@ -4095,7 +4190,7 @@ function advScreen(){const p=P()[NET.pid!=null&&NET.mode==='net'?NET.pid:actor()
       ${advRow(t('Credit score'),advBar((p.credit-300)/6,1)+` <b>${p.credit}</b>`,tf('Your loan rate is {0} because of it. Pay on time, keep debt under 60% to raise it.',(advRateAdj(p)>=0?'+':'')+(advRateAdj(p)*100).toFixed(1)+'%'))}
       ${advRow(t('Holding company'),p.holdco?t('Incorporated'):t('None'),t('Defers 6% of business profit from tax each year and lifts your credit score'))}
       ${p.holdco?'':opt(t('Incorporate a holding company'),t('One-time legal fees'),'$15k',"dispatch('advHoldco')",p.cash<15*K)}
-      ${p.props.map((pr,pi)=>pr.mortgaged?advRow(esc(PROP[pr.kind].name||pr.kind),t('Mortgaged')):opt(tf('Mortgage your {0}',esc(PROP[pr.kind].name||pr.kind)),tf('Borrow 75% of value over 25 years at about {0}',((.055+(fx().loan||0)/100+advRateAdj(p))*100).toFixed(1)+'%'),fmt(Math.round(propValue(pr)*.75)),`dispatch('advMortgage',${pi})`,creditBlocked(p))).join('')}</div>`;
+      ${p.props.map((pr,pi)=>pr.mortgaged?advRow(esc(PROP[pr.kind].name||pr.kind),t('Mortgaged')):opt(tf('Mortgage your {0}',esc(PROP[pr.kind].name||pr.kind)),tf('Borrow 75% of value over 25 years at about {0}',((.055+(fx().loan||0)/100+advRateAdj(p))*100).toFixed(1)+'%'),fmt(Math.round(propValue(pr)*.75)),`dispatch('advMortgage',${pi})`,creditBlocked(p))).join('')}</div>`+deepMoneyExtra(p);
   }else if(_advTab==='news'){
     body=`${(p.decisions||[]).map((d,i)=>`<div class="card" style="text-align:left;border-left:4px solid var(--gold)"><h3>${esc(d.title)}</h3><p class="small">${esc(d.body)}</p>
       <div class="grid2">${d.opts.map((o,c)=>`<button class="btn ${c===0?'primary':'quiet'}" style="min-height:0;padding:10px;justify-content:center" onclick="dispatch('advDecide',${i},${c})" ${mine?'':'disabled'}>${t(o)}</button>`).join('')}</div>
@@ -4106,10 +4201,45 @@ function advScreen(){const p=P()[NET.pid!=null&&NET.mode==='net'?NET.pid:actor()
       <span class="v"><button class="pill o" onclick="dispatch('advSue',${o.id})" ${mine&&p.actions&&p.cash>=25*K?'':'disabled'}>${t("Sue")} $25k</button></span></div>`).join('')}
       <p class="small muted">${t("A lawsuit costs one action and $25k in legal fees. About a 45% chance to win damages (better if you own the Law Firm, worse if they do). Price wars are started from the Operations tab. Use the trade window to make buyout offers.")}</p></div>`;
   }
-  el(`${topbar(t('Advanced management'))}<div class="grid2" style="grid-template-columns:repeat(4,1fr);margin-bottom:10px">${tabs.map(([k,l])=>`<button class="btn ${_advTab===k?'':'quiet'}" style="min-height:0;padding:8px;justify-content:center;font-size:13px" onclick="_advTab='${k}';render()">${l}</button>`).join('')}</div>
+  el(`${topbar(t('Advanced management'))}<div class="grid2" style="grid-template-columns:repeat(3,1fr);margin-bottom:10px">${tabs.map(([k,l])=>`<button class="btn ${_advTab===k?'':'quiet'}" style="min-height:0;padding:8px;justify-content:center;font-size:13px" onclick="_advTab='${k}';render()">${l}</button>`).join('')}</div>
     ${mine?`<div class="small muted" style="margin-bottom:8px">${tf("{0} action(s) left · cash {1}",p.actions,fmt(p.cash))}</div>`:`<div class="status">${t("You can make changes during your own turn.")}</div>`}
     ${body}<button class="btn primary" onclick="_adv=false;render()">${t("Back")}</button>`);
 }
+
+/* ===================== ADVANCED MODE: DEEP OPTIONS (screens) ===================== */
+function deepGrowCard(p,b,bi){dBiz(b);const o=b.ops;const me=p===actor()&&S.screen==='act'&&!p.turnDone;const pub=(b.shareholders||[]).some(x=>x.pid===-2);
+  return `<div class="card" style="text-align:left"><h3>${esc(bizName(b))} <span class="small muted">${t(LVL(b.level,b.type).name)}</span></h3>
+  ${advRow(t('Customer segment'),advSel('sg'+bi,o.seg,Object.keys(D_SEG).map(k=>[k,t(D_SEG[k].name)+' — '+t(D_SEG[k].desc)]),`dispatch('dSet',${bi},'seg',this.value)`))}
+  ${advRow(t('Supplier contract'),advSel('su'+bi,o.sup,[['float',t('Floating prices (±4%/yr)')],['locked',t('Locked 3-year contract (−2.4% costs)')]],`dispatch('dSet',${bi},'sup',this.value)`))}
+  ${advRow(t('CEO'),o.ceo?t('Hired — $150k/yr, +1 action a year'):t('None'),'',)}<button class="btn quiet" style="min-height:0;padding:8px" onclick="dispatch('dCEO',${bi})" ${me?'':'disabled'}>${o.ceo?t('Let the CEO go'):t('Hire a CEO ($150k/yr)')}</button>
+  <b class="small">${t('Specialist staff')}</b>${Object.keys(D_ROLES).map(k=>`<div class="row"><span class="l">${t(D_ROLES[k].name)}<small>${t(D_ROLES[k].desc)} · ${fmt(D_ROLES[k].wage)}/${t('yr')}</small></span><span class="v" style="white-space:nowrap"><button class="pill o" onclick="dispatch('dRole',${bi},'${k}',-1)" ${me&&o.staff[k]?'':'disabled'}>−</button> ${o.staff[k]||0} <button class="pill o" onclick="dispatch('dRole',${bi},'${k}',1)" ${me?'':'disabled'}>+</button></span></div>`).join('')}
+  <b class="small">${t('Expand to new cities')}</b> <span class="small muted">${o.cities.map(c=>t(D_CITIES[c].name)).join(', ')||t('Calgary only')}</span>
+  <div class="grid2">${Object.keys(D_CITIES).filter(c=>!o.cities.includes(c)).map(c=>opt(t(D_CITIES[c].name),tf('+{0}% revenue',Math.round(D_CITIES[c].m*100)),fmt(D_CITIES[c].cost*b.level),`dispatch('dCity',${bi},'${c}')`,!me||!p.actions||p.cash<D_CITIES[c].cost*b.level)).join('')}</div>
+  <div class="grid2">
+   ${opt(t('R&D project'),t('30% chance: +15% revenue for good'),'$50k',`dispatch('dRnD',${bi})`,!me||!p.actions||p.cash<50*K)}
+   ${opt(tf('Sell a franchise ({0} so far)',o.fr),b.level<3?t('Needs level 3'):t('6% royalty on base revenue each'),'$50k',`dispatch('dFranchise',${bi})`,!me||!p.actions||b.level<3||o.fr>=b.level*2||p.cash<50*K)}
+   ${opt(o.esop?t('Staff stock options granted'):t('Employee stock options'),t('Give staff 5%: morale +25, fewer quits'),'',`dispatch('dESOP',${bi})`,!me||!p.actions||!!o.esop)}
+   ${opt(pub?t('Publicly listed'):t('IPO: sell 30% to the public'),b.level<4?t('Needs level 4'):tf('About {0} cash; 3% yearly dividend after',fmt(Math.round(bizValue(b)*.36))),'',`dispatch('dIPO',${bi})`,!me||!p.actions||pub||b.level<4)}
+   ${opt(o.bonded?t('Company bonds issued'):t('Issue company bonds'),b.level<3?t('Needs level 3'):tf('Raise {0} at a fixed 6.5% over 7 years',fmt(Math.round(bizValue(b)*.2))),'',`dispatch('dCorpBond',${bi})`,!me||!!o.bonded||b.level<3)}
+  </div>
+  ${p.bizzes.length>1?`<div class="row"><span class="l">${t('Merge with')}<small>${t('Combine two of your businesses: +10% efficiency, one fewer to manage ($40k, 1 action)')}</small></span><span class="v">${advSel('mg'+bi,'',[['',t('choose…')],...p.bizzes.map((x,i)=>[i,bizName(x)]).filter(([i])=>i!==bi)],`if(this.value!=='')dispatch('dMerge',${bi},+this.value)`)}</span></div>`:''}
+  </div>`}
+function deepGrow(p){return p.bizzes.length?p.bizzes.map((b,bi)=>deepGrowCard(p,b,bi)).join(''):`<div class="status">${t("Launch a business first.")}</div>`}
+function deepMoneyExtra(p){dInit(p);const me=p===actor()&&S.screen==='act'&&!p.turnDone;
+  return `<div class="card" style="text-align:left"><h3>${t("Property development")}</h3>${Object.keys(D_DEV).map(k=>{const D=D_DEV[k];return opt(t(D.name),tf('{0} years to build · sells for about {1}× cost · 25% overrun risk',D.yrs,D.val),fmt(D.cost),`dispatch('dDevelop','${k}')`,!me||!p.actions||p.cash<D.cost)}).join('')}
+   ${p.dev.map(d=>advRow(t(D_DEV[d.kind].name),tf('{0} left',Math.round(d.left*10)/10+' '+t('years')),fmt(d.cost)+' '+t('invested'))).join('')}</div>
+   <div class="card" style="text-align:left"><h3>${t("Refinance")}</h3>${p.loans.map((l,i)=>l.lender==null?advRow(fmt(l.bal)+' '+t('at')+' '+(l.rate*100).toFixed(1)+'%',`<button class="pill o" onclick="dispatch('dRefi',${i})" ${me?'':'disabled'}>${tf('Refinance at {0}',(loanRate(p)*100).toFixed(1)+'%')}</button>`,tf('2% fee: {0}',fmt(Math.round(l.bal*.02)))):'').join('')||`<p class="small muted">${t("No bank loans to refinance.")}</p>`}</div>`}
+function deepLife(p){dInit(p);const me=p===actor()&&S.screen==='act'&&!p.turnDone;
+  return `<div class="card" style="text-align:left"><h3>${t("Lifestyle")}</h3>${advRow(t('How you live'),advSel('lf',p.life,Object.keys(D_LIFE).map(k=>[k,t(D_LIFE[k].name)+' ('+(D_LIFE[k].m>1?'+':'')+Math.round((D_LIFE[k].m-1)*100)+'% '+t('living costs')+')']),"dispatch('dLife',this.value)"))}
+    ${opt(p.vacation?t('Vacation booked'):t('Take a vacation'),t('Come back rested: +1 action next period'),'$15k',"dispatch('dVacation')",!me||!p.actions||!!p.vacation||p.cash<15*K)}</div>
+   <div class="card" style="text-align:left"><h3>${t("Insurance coverage")}</h3>${Object.keys(D_INS).map(k=>`<label class="row" style="cursor:pointer"><span class="l"><input type="checkbox" style="width:auto;margin:0 8px 0 0" ${p.ins[k]?'checked':''} ${me?'':'disabled'} onchange="dispatch('dIns','${k}')">${t(D_INS[k].name)}<small>${fmt(D_INS[k].cost)}/${t('yr')} · ${k==='liab'?t('cuts lawsuit and cyber losses'):k==='prop'?t('cuts equipment failure costs 60%'):t('fewer staff walk-outs when morale is low')}</small></span></label>`).join('')}</div>
+   <div class="card" style="text-align:left"><h3>${t("Philanthropy")}</h3>${advRow(t('Given so far'),fmt(p.given),tf('Brand +{0}% revenue (fades 10% a year). Donations also cut your taxable income.',Math.round(Math.min(15,(p.brand||0)/2))))}
+    <div class="row"><span class="l"><input id="dn" type="number" min="5000" step="5000" value="25000" style="margin:0"></span><span class="v"><button class="pill o" onclick="dispatch('dDonate',+document.getElementById('dn').value)" ${me?'':'disabled'}>${t("Donate")}</button></span></div></div>
+   <div class="card" style="text-align:left"><h3>${t("Joint ventures")}</h3>
+    ${p.jvOffers.map((o,i)=>`<div class="row"><span class="l">${tf('{0} proposes a {1} joint venture',esc(P()[o.from].name),fmt(o.amt))}<small>${t('Each side invests the same; returns 4–20% a year for 5 years, then capital back.')}</small></span><span class="v"><button class="pill o" onclick="dispatch('dJVAnswer',${i},1)" ${me?'':'disabled'}>${t("Accept")}</button> <button class="pill o" onclick="dispatch('dJVAnswer',${i},0)" ${me?'':'disabled'}>${t("Decline")}</button></span></div>`).join('')}
+    ${p.jv.map(j=>advRow(tf('With {0}',esc(j.with)),fmt(j.amt),tf('{0} years left',Math.round(j.yrs*10)/10))).join('')}
+    <div class="row"><span class="l">${advSel('jvw','',P().filter(o=>o!==p).map(o=>[o.id,o.name]),'')}</span><span class="v" style="white-space:nowrap"><input id="jva" type="number" min="50000" step="25000" value="100000" style="width:100px;margin:0;padding:6px"> <button class="pill o" onclick="dispatch('dJVPropose',+document.getElementById('jvw').value,+document.getElementById('jva').value)" ${me?'':'disabled'}>${t("Propose")}</button></span></div></div>
+   <div class="card" style="text-align:left"><h3>${t("Achievements")}</h3>${Object.keys(D_ACH).map(k=>`<div class="row small"><span class="l">${p.ach[k]?'🏅':'▫️'} ${t(D_ACH[k])}</span><span class="v muted">${p.ach[k]?t(periodLabel())+' '+p.ach[k]:''}</span></div>`).join('')}</div>`}
 
 /* ===================== COACHING (screens) ===================== */
 function coachTips(p){const tips=[];const nw=netWorth(p),debt=debtOf(p),lc=livingCost(p)*TS();

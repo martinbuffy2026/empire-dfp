@@ -64,7 +64,7 @@ function remind(g){if(!g.sum||g.sum.screen!=='act'||!g.deadline||g.status!=='act
 // ---------- accounts ----------
 const hashPw=(pw,salt=crypto.randomBytes(16).toString('hex'))=>salt+':'+crypto.scryptSync(String(pw),salt,64).toString('hex');
 function checkPw(pw,stored){const[salt,h]=String(stored||'').split(':');if(!salt||!h)return false;const a=Buffer.from(h,'hex'),b=crypto.scryptSync(String(pw),salt,64);return a.length===b.length&&crypto.timingSafeEqual(a,b)}
-const pub=u=>u&&{id:u.id,email:u.email,name:u.name,age:u.age||0,isAdmin:!!u.isAdmin,mustChange:!!u.mustChange,notify:u.notify!==false};
+const pub=u=>u&&{id:u.id,email:u.email,name:u.name,age:u.age||0,isAdmin:!!u.isAdmin,mustChange:!!u.mustChange,notify:u.notify!==false,career:u.career||null};
 const findEmail=e=>[...mem.user.values()].find(u=>u.email===String(e||'').toLowerCase().trim());
 const validPw=p=>typeof p==='string'&&p.length>=8&&p.length<=200;
 function cookieOf(req){const m=/(?:^|;\s*)sid=([a-f0-9]{64})/.exec(req.headers.cookie||'');return m?m[1]:null}
@@ -89,9 +89,12 @@ function withGame(g,fn){
   const S=G.getS();if(!S)return;g.S=G.dumpS();
   const key=stepKey(S);
   const changed=key!==before||!g.deadline;if(changed){g.ready={};g.stage=key;g.deadline=Date.now()+H*(S.screen==='act'?g.cfg.turnH:g.cfg.phaseH)}
-  if(S.screen==='final'){g.status='done';g.deadline=0}
+  if(S.screen==='final'&&g.status!=='done'){g.status='done';g.deadline=0;career(g,S)}
   g.updated=Date.now();summarize(g);save('game',g.id);if(changed&&(S.screen==='act'||S.screen==='final'))notifyStep(g,S);
 }
+function career(g,S){const board=S.players.map(p=>({p,nw:G.netWorth(p)})).sort((a,b)=>b.nw-a.nw);
+  board.forEach((r,rank)=>{const pl=g.players[r.p.id];const u=pl&&!pl.bot&&mem.user.get(pl.uid);if(!u)return;const c=u.career=u.career||{games:0,wins:0,best:0,badges:{}};
+    c.games++;if(rank===0)c.wins++;c.best=Math.max(c.best,r.nw);Object.keys(r.p.ach||{}).forEach(k=>c.badges[k]=1);save('user',u.id)});}
 function autoStep(g){
   withGame(g,S=>{const A=G.ACT;
     if(S.screen==='act'&&S.simul){let pend=S.players.filter(p=>!p.turnDone).map(p=>p.id);if(!pend.length){S.players[0].turnDone=false;pend=[0]}pend.forEach(id=>{S._cur=id;A.endTurn(id)});delete S._cur}
@@ -185,7 +188,7 @@ const server=http.createServer(async(req,res)=>{try{
     const used=new Set(players.map(p=>p.name.toLowerCase()));const pool=G.BOT_NAMES.filter(n=>!used.has(n.toLowerCase()));
     bots.forEach((d,i)=>players.push({uid:null,bot:true,diff:d,name:pool[i%pool.length]||('Bot '+(i+1)),age:30+Math.floor(Math.random()*20),style:G.STYLE_KEYS[i%G.STYLE_KEYS.length]}));
     const ts=CLOCKS[clk].ts||(b.timescale==='month'?'month':'year');const r=Math.round(+b.rounds||0);
-    G.newGame(players.map(p=>p.name),players.map(p=>p.age),r>0?r:0,0,[],ts);G.getS().simul=b.simul!==false;players.forEach((pl,i)=>{if(pl.bot){const q=G.getS().players[i];q.bot=true;q.botDiff=pl.diff;q.botStyle=pl.style}});G.getS().adv=b.mode==='advanced';
+    G.newGame(players.map(p=>p.name),players.map(p=>p.age),r>0?r:0,0,[],ts);G.getS().simul=b.simul!==false;players.forEach((pl,i)=>{if(pl.bot){const q=G.getS().players[i];q.bot=true;q.botDiff=pl.diff;q.botStyle=pl.style}});G.getS().adv=b.mode==='advanced';G.getS().scen=['recession','boom','highrates','labour','techboom'].includes(b.scen)?b.scen:'none';
     const id=nextId(mem.game);const g={id,name:String(b.name||'').trim().slice(0,40)||('Game '+id),status:'active',created:Date.now(),createdBy:me.id,players,
       cfg:{clock:clk,clockLabel:clk==='custom'?('1 game '+ts+' every '+roundH+' real hours'):CLOCKS[clk].label,roundH,turnH:roundH*.6,phaseH:roundH*.1,early:b.early!==false,mode:b.mode==='advanced'?'advanced':'basic'},S:G.dumpS(),ready:{},deadline:0};
     mem.game.set(id,g);withGame(g,()=>{});json(res,{game:gameCard(g,me)});return}
