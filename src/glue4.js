@@ -63,10 +63,27 @@ function remind(g){if(g.paused||!g.sum||g.sum.screen!=='act'||!g.deadline||g.sta
   mailPlayers(g,ids,'EMPIRE: '+hrs(left)+' left in '+g.name,'Hi {name}, your turn in '+g.name+' ends in '+hrs(left)+'. If you do not play, it ends automatically.');
   sendTeams('⏰ EMPIRE — '+g.name+': still waiting on '+ids.map(i=>g.players[i].name).join(', ')+' — '+hrs(left)+' left.');}
 
+// ---------- arena: daily rewards, flash deals, auctions, rank alerts ----------
+const dayOf=ts=>new Date(ts-6*H).toISOString().slice(0,10);// Mountain time-ish day
+function daily(u){const today=dayOf(Date.now());if(u.lastDay===today)return;const yest=dayOf(Date.now()-24*H);u.streak=u.lastDay===yest?(u.streak||0)+1:1;u.lastDay=today;save('user',u.id);
+  const bonus=Math.min(15*K_,2*K_*u.streak);for(const g of mem.game.values()){if(g.status!=='active'||g.lesson||!g.cfg||g.cfg.mode!=='advanced')continue;const pid=pidIn(g,u);if(pid<0)continue;
+    withGame(g,S=>{S.players[pid].cash+=bonus;(S.players[pid].advNews=S.players[pid].advNews||[]).unshift('Daily login bonus: $'+Math.round(bonus/1000)+'k (streak '+u.streak+')')})}}
+const K_=1000;
+function arenaTick(g,now){if(g.status!=='active'||g.paused||g.lesson||!g.cfg||g.cfg.mode!=='advanced')return;
+  if(g.flash&&g.flash.until<now){g.flash=null;save('game',g.id)}
+  if(!g.flash&&Math.random()<1/(16*60)){G.loadS(g.S);g.flash={deal:G.funDealMake(),until:now+2*H};save('game',g.id);sendTeams('⚡ EMPIRE — '+g.name+': flash deal! A level '+g.flash.deal.level+' '+g.flash.deal.name+' for $'+Math.round(g.flash.deal.price/1000)+'k. First to grab it in the next 2 hours wins.')}
+  if(g.auction&&g.auction.until<now){const a=g.auction;g.auction=null;withGame(g,()=>{G.funAuctionSettle(a)})}
+  if(!g.auction&&Math.random()<1/(20*60)){G.loadS(g.S);const a={deal:G.funDealMake(),until:now+6*H,bids:[]};a.deal.price=Math.round(a.deal.value*.4/K_)*K_;G.funBotBids(a);g.auction=a;save('game',g.id);
+    sendTeams('🔨 EMPIRE — '+g.name+': live auction for a level '+a.deal.level+' '+a.deal.name+'. Bidding closes in 6 hours.')}}
+function rankAlerts(g,before){const after=(g.sum&&g.sum.board||[]).map(r=>r.name);if(!before||before.length!==after.length)return;const today=dayOf(Date.now());
+  after.forEach((nm,newIdx)=>{const oldIdx=before.indexOf(nm);if(oldIdx<0||newIdx>=oldIdx)return;before.slice(0,oldIdx).filter(x=>after.indexOf(x)>newIdx).forEach(passed=>{
+    const pl=g.players.find(p=>p.name===passed&&!p.bot);const u=pl&&mem.user.get(pl.uid);if(!u||u.rankDay===today||u.notify===false)return;u.rankDay=today;save('user',u.id);
+    sendEmail(u.email,'EMPIRE: '+nm+' just passed you in '+g.name,'Hi '+u.name+', '+nm+' just moved ahead of you in '+g.name+'. Time to fight back!')})})}
+
 // ---------- accounts ----------
 const hashPw=(pw,salt=crypto.randomBytes(16).toString('hex'))=>salt+':'+crypto.scryptSync(String(pw),salt,64).toString('hex');
 function checkPw(pw,stored){const[salt,h]=String(stored||'').split(':');if(!salt||!h)return false;const a=Buffer.from(h,'hex'),b=crypto.scryptSync(String(pw),salt,64);return a.length===b.length&&crypto.timingSafeEqual(a,b)}
-const pub=u=>u&&{id:u.id,email:u.email,name:u.name,age:u.age||0,isAdmin:!!u.isAdmin,isCoach:!!(u.isCoach||u.isAdmin),mustChange:!!u.mustChange,notify:u.notify!==false,career:u.career||null,phone:u.phone||''};
+const pub=u=>u&&{id:u.id,email:u.email,name:u.name,age:u.age||0,isAdmin:!!u.isAdmin,isCoach:!!(u.isCoach||u.isAdmin),mustChange:!!u.mustChange,notify:u.notify!==false,career:u.career||null,trophies:(u.trophies||[]).slice(-20),streak:u.streak||0,phone:u.phone||''};
 const findEmail=e=>[...mem.user.values()].find(u=>u.email===String(e||'').toLowerCase().trim());
 const validPw=p=>typeof p==='string'&&p.length>=8&&p.length<=200;
 function cookieOf(req){const m=/(?:^|;\s*)sid=([a-f0-9]{64})/.exec(req.headers.cookie||'');return m?m[1]:null}
@@ -90,9 +107,9 @@ function withGame(g,fn){
   try{for(let i=0;i<8;i++){if(!G.getS()||!G.botPass())break}}catch(e){console.error('game',g.id,'bot error',e.message)}
   const S=G.getS();if(!S)return;g.S=G.dumpS();
   const key=stepKey(S);
-  const changed=key!==before||!g.deadline;if(changed){g.ready={};g.stage=key;g.deadline=Date.now()+H*(S.screen==='act'?g.cfg.turnH:g.cfg.phaseH)}
+  const prevBoard=(g.sum&&g.sum.board||[]).map(r=>r.name);const changed=key!==before||!g.deadline;if(changed){g.ready={};g.stage=key;g.deadline=Date.now()+H*(S.screen==='act'?g.cfg.turnH:g.cfg.phaseH)}
   if(S.screen==='final'&&g.status!=='done'){g.status='done';g.deadline=0;career(g,S)}
-  g.updated=Date.now();summarize(g);save('game',g.id);if(changed&&(S.screen==='act'||S.screen==='final'))notifyStep(g,S);
+  g.updated=Date.now();summarize(g);save('game',g.id);if(changed&&g.sum.screen==='market')rankAlerts(g,prevBoard);if(changed&&(S.screen==='act'||S.screen==='final'))notifyStep(g,S);
 }
 function career(g,S){if(g.lesson){g.lessonResult=G.lessonResult();return}const board=S.players.map(p=>({p,nw:G.netWorth(p)})).sort((a,b)=>b.nw-a.nw);
   board.forEach((r,rank)=>{const pl=g.players[r.p.id];const u=pl&&!pl.bot&&mem.user.get(pl.uid);if(!u)return;const c=u.career=u.career||{games:0,wins:0,best:0,badges:{}};
@@ -110,13 +127,15 @@ function tick(){const now=Date.now();
   for(const g of mem.game.values())if(g.status==='active'&&!g.paused&&g.deadline&&now>=g.deadline){const k=g.sum&&g.sum.screen+g.sum.year+g.sum.actor;autoStep(g);
     if(g.status==='active'&&g.deadline<=now)g.deadline=now+H*g.cfg.phaseH;// never spin on a stuck step
   }
-  for(const g of mem.game.values()){remind(g);digest(g)}}
+  for(const g of mem.game.values()){remind(g);digest(g);arenaTick(g,now)}}
 function digest(g){if(g.status!=='active'||!g.sum||!g.sum.board)return;const now=Date.now();if(now-(g.digestAt||g.created)<7*24*H)return;
   const prev=g.lastBoard||{};const per=g.sum.timescale==='month'?'Month':'Year';const k=v=>'$'+Math.round(v/1000)+'k';
   const lines=g.sum.board.map((r,i)=>{const d=prev[r.name]!=null?r.nw-prev[r.name]:null;return (i+1)+'. '+r.name+' — '+k(r.nw)+(d!=null?' ('+(d>=0?'+':'−')+k(Math.abs(d))+' this week)':'')});
   let mover=null;g.sum.board.forEach(r=>{if(prev[r.name]!=null){const d=r.nw-prev[r.name];if(!mover||d>mover.d)mover={n:r.name,d}}});
   const text=g.name+' weekly update — now at '+per+' '+g.sum.year+' of '+g.sum.rounds+'.\n\n'+lines.join('\n')+(mover&&mover.d>0?'\n\nBiggest gain this week: '+mover.n+' (+'+k(mover.d)+').':'');
   mailPlayers(g,g.players.map((_,i)=>i),'EMPIRE weekly: '+g.name,text);sendTeams('📊 EMPIRE weekly — '+g.name+': '+lines.slice(0,3).join(' · '));
+  if(mover&&mover.d>0){const pl=g.players.find(p=>p.name===mover.n);const pid=g.players.indexOf(pl);if(pl&&!pl.bot){const u=mem.user.get(pl.uid);if(u){(u.trophies=u.trophies||[]).push({name:'Weekly champion',game:g.name,date:dayOf(now)});save('user',u.id)}}
+    if(pid>=0)withGame(g,S=>{S.players[pid].cash+=20*K_;(S.players[pid].advNews=S.players[pid].advNews||[]).unshift('🏆 Weekly champion: +$20k')});sendTeams('🏆 EMPIRE — '+g.name+' weekly champion: '+mover.n+' (+'+k(mover.d)+' this week)');}
   g.digestAt=now;g.lastBoard={};g.sum.board.forEach(r=>g.lastBoard[r.name]=r.nw);save('game',g.id);}
 setInterval(tick,60e3);
 function pidIn(g,u){return u?g.players.findIndex(p=>p.uid===u.id||(p.mates||[]).includes(u.id)):-1}
@@ -207,15 +226,15 @@ const server=http.createServer(async(req,res)=>{try{
     const id=nextId(mem.game);const g={id,name:String(b.name||'').trim().slice(0,40)||('Game '+id),status:'active',created:Date.now(),createdBy:me.id,players,
       cfg:{clock:clk,clockLabel:clk==='custom'?('1 game '+ts+' every '+roundH+' real hours'):CLOCKS[clk].label,roundH,turnH:roundH*.6,phaseH:roundH*.1,early:b.early!==false,mode:b.mode==='advanced'?'advanced':'basic'},S:G.dumpS(),ready:{},deadline:0};
     mem.game.set(id,g);withGame(g,()=>{});json(res,{game:gameCard(g,me)});return}
-  m=/^\/api\/games\/(\d+)\/(state|act|ready|advance|delete|chat|pause|addplayer|addmate|report|note)$/.exec(P);
+  m=/^\/api\/games\/(\d+)\/(state|act|ready|advance|delete|chat|pause|addplayer|addmate|report|note|box|flash|bid|react)$/.exec(P);
   if(m){const g=mem.game.get(+m[1]);const pid=g?pidIn(g,me):-1;
     if(!g||(pid<0&&!me.isAdmin&&!me.isCoach)){json(res,{error:'Game not found.'},404);return}
     const op=m[2];
     if(op==='state'){if(pid<0){json(res,{error:'You are not a player in this game.'});return}
-      (seen[g.id]=seen[g.id]||{})[pid]=Date.now();const now=Date.now();
+      (seen[g.id]=seen[g.id]||{})[pid]=Date.now();const now=Date.now();daily(me);
       const online=g.players.map((_,i)=>now-((seen[g.id]||{})[i]||0)<20000);
       send(res,200,'application/json','{"pid":'+pid+',"admin":'+!!me.isAdmin+',"name":'+JSON.stringify(g.name)+',"status":"'+g.status+'","deadline":'+(g.deadline||0)+
-        ',"ready":'+JSON.stringify(g.ready||{})+',"online":'+JSON.stringify(online)+',"pace":'+JSON.stringify(g.cfg)+',"chat":'+JSON.stringify((g.chat||[]).slice(-80))+',"S":'+g.S+'}');return}
+        ',"ready":'+JSON.stringify(g.ready||{})+',"online":'+JSON.stringify(online)+',"pace":'+JSON.stringify(g.cfg)+',"chat":'+JSON.stringify((g.chat||[]).slice(-80))+',"streak":'+(me.streak||0)+',"boxReady":'+(((me.box||{})[g.id])!==dayOf(now))+',"flash":'+JSON.stringify(g.flash||null)+',"auction":'+JSON.stringify(g.auction||null)+',"S":'+g.S+'}');return}
     if(op==='report'){if(!me.isAdmin&&!me.isCoach){json(res,{error:'Admins only.'},403);return}G.loadS(g.S);const S=G.getS();const now=Date.now();
       json(res,{id:g.id,name:g.name,rows:S.players.map((p,i)=>({name:p.name,bot:!!p.bot,nw:G.netWorth(p),cash:Math.round(p.cash),debt:Math.round(p.loans.reduce((s,l)=>s+l.bal,0)),biz:p.bizzes.length,credit:p.credit||null,quiz:(p.quizOK||0)+'/'+(p.quizN||0),missed:(g.missed||{})[i]||0,autopilot:!!p.autopilot,lastSeen:(seen[g.id]||{})[i]||0,ach:Object.keys(p.ach||{}).length,notes:(g.notes||{})[i]||[],
         hist:(S.nwHistory||[]).map(h=>h.vals[i]||0)}))});return}
@@ -232,6 +251,14 @@ const server=http.createServer(async(req,res)=>{try{
     if(op==='delete'){if(!me.isAdmin){json(res,{error:'Admins only.'},403);return}mem.game.delete(g.id);backend.del('game',g.id);json(res,{ok:true});return}
     if(op==='advance'){if(!me.isAdmin){json(res,{error:'Admins only.'},403);return}if(g.status==='active')autoStep(g);json(res,{game:gameCard(g,me)});return}
     if(g.status!=='active'||pid<0){json(res,{ok:false});return}
+    if(op==='box'){if(g.status!=='active'||pid<0||!g.cfg||g.cfg.mode!=='advanced'){json(res,{ok:false});return}const today=dayOf(Date.now());me.box=me.box||{};if(me.box[g.id]===today){json(res,{error:'Already opened today.'});return}
+      me.box[g.id]=today;save('user',me.id);let msg='';withGame(g,()=>{msg=G.funBox(pid)});json(res,{msg});return}
+    if(op==='flash'){const f=g.flash;if(!f||f.until<Date.now()||g.status!=='active'){json(res,{error:'That deal is gone.'});return}let ok=false;withGame(g,()=>{ok=G.funFlashBuy(pid,f.deal)});if(ok)g.flash=null,save('game',g.id);json(res,ok?{ok:true}:{error:'Could not buy it (cash, or you already own that type).'});return}
+    if(op==='bid'){const a=g.auction;const amt=Math.round(+b.amt);if(!a||a.until<Date.now()){json(res,{error:'Auction closed.'});return}const top=Math.max(a.deal.price,...a.bids.map(x=>x.amt));
+      if(!(amt>=Math.max(a.deal.price,a.bids.length?top*1.05:a.deal.price))){json(res,{error:'Bid must beat the top bid by 5%.'});return}G.loadS(g.S);if(G.getS().players[pid].cash<amt){json(res,{error:'Not enough cash.'});return}
+      a.bids.push({pid,amt});G.funBotBids(a);if(a.until-Date.now()<10*60e3)a.until=Date.now()+10*60e3;save('game',g.id);json(res,{ok:true});return}
+    if(op==='react'){const ch=g.chat||[];const c=ch[Math.max(0,ch.length-80)+(+b.i)]||null;const em=String(b.emoji||'');if(!c||!['🔥','😂','💀','👏','😱'].includes(em)){json(res,{ok:false});return}
+      c.r=c.r||{};const arr=c.r[em]=c.r[em]||[];const j=arr.indexOf(pid);if(j>=0)arr.splice(j,1);else arr.push(pid);save('game',g.id);json(res,{ok:true});return}
     if(op==='chat'){const txt=String(b.text||'').trim().slice(0,500);if(!txt||pid<0){json(res,{ok:false});return}g.chat=g.chat||[];g.chat.push({t:Date.now(),pid,name:g.players[pid].name,text:txt});if(g.chat.length>300)g.chat.splice(0,g.chat.length-300);save('game',g.id);json(res,{ok:true});return}
     if(op==='ready'){g.ready=g.ready||{};g.ready[pid]=true;save('game',g.id);
       if(g.cfg.early!==false&&g.sum.screen!=='act'&&g.players.every((pl,i)=>pl.bot||g.ready[i]))autoStep(g);json(res,{ok:true});return}
