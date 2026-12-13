@@ -50,7 +50,11 @@ if(location.protocol!=='file:'){(function(){
     async react(i,e){await call('/api/games/'+A.gid+'/react',{i,emoji:e});last='';poll()},
     async ready(){if(!A.gid)return;await call('/api/games/'+A.gid+'/ready',{});poll();},
   };
-  dispatch=function(fn,...args){if(fn==='restart'){acct.back();return}if(!A.gid)return;call('/api/games/'+A.gid+'/act',{fn,args}).then(poll);};
+  const QUIET={endTurn:1,autopilot:1,advOps:1,dSet:1,rTerms:1,rWeekends:1,funStyle:1,dLife:1,dIns:1,quiz:1};
+  window.toast=(msg)=>{let d=document.getElementById('toast');if(!d){d=document.createElement('div');d.id='toast';d.style.cssText='position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:90%;background:#222;color:#fff;border-left:4px solid var(--gold);padding:10px 14px;border-radius:8px;z-index:9999;font-size:14px;box-shadow:0 4px 16px #0008';document.body.appendChild(d)}d.textContent=msg;d.style.display='block';clearTimeout(window._tt);window._tt=setTimeout(()=>d.style.display='none',4500)};
+  dispatch=function(fn,...args){if(fn==='restart'){acct.back();return}if(!A.gid||A.busy)return;A.busy=true;try{closeSheet()}catch(e){}
+    const before=JSON.stringify(S);call('/api/games/'+A.gid+'/act',{fn,args}).then(async()=>{last='';await poll();A.busy=false;
+      if(!QUIET[fn]&&JSON.stringify(S)===before)toast(t("That didn't go through — check your cash, actions, minimum amount or requirements."));render()}).catch(()=>{A.busy=false})};
   let last='';
   async function poll(){if(!A.gid)return;const id=A.gid;const r=await call('/api/games/'+id+'/state');if(A.gid!==id)return;
     if(r.error){A.msg=r.error;A.gid=null;S=null;VIEW='home';render();return}

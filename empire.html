@@ -477,7 +477,7 @@ Object.assign(FR,{
 "You matched the price cut.":"Vous vous êtes aligné sur la baisse de prix.",
 "You held your prices and lost some volume.":"Vous avez maintenu vos prix et perdu du volume.",
 "Ran a training program at {0} ({1}).":"Programme de formation offert chez {0} ({1}).",
-"Sales push: sent {0} quotes, won {1} new contracts ({2}% win rate).":"Offensive commerciale : {0} soumissions envoyées, {1} nouveaux contrats ({2} % de réussite).",
+"Sales push: sent {0} quotes, won {1} new contracts ({2}% chance per quote).":"Offensive commerciale : {0} soumissions envoyées, {1} nouveaux contrats ({2} % de chance par soumission).","Lesson passed ✓":"Leçon réussie ✓","Lesson not passed":"Leçon non réussie","Final net worth:":"Valeur nette finale :","Print / save my report as PDF":"Imprimer / enregistrer mon rapport en PDF","That didn't go through — check your cash, actions, minimum amount or requirements.":"Ça n'a pas fonctionné — vérifiez vos liquidités, actions, montant minimum ou conditions.",
 "Hired a technician for {0}.":"Technicien embauché pour {0}.",
 "Laid off a technician at {0}.":"Technicien mis à pied chez {0}.",
 "{0} is now certified for {1}.":"{0} est maintenant certifiée pour : {1}.",
@@ -801,7 +801,7 @@ function tline(s){
 }
 
 /* ===================== CONFIG ===================== */
-const VERSION='v33 · DFP team edition';
+const VERSION='v34 · DFP team edition';
 const K=1000,RETIRE=75,MAXBIZ=10,MAXPLAYERS=10;
 const PEER_OPTS={debug:0,config:{iceServers:[
   {urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},
@@ -1201,7 +1201,7 @@ function newGame(names,ages,rounds,startCash,customFin,timescale){
 }
 const P=()=>S.players;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const fmt=n=>{const a=Math.abs(n);let s;if(a>=1e9)s=(a/1e9).toFixed(1).replace(/\.0$/,'')+'B';else if(a>=1e6)s=(a/1e6).toFixed(1).replace(/\.0$/,'')+'M';else s=Math.round(a/K)+'k';return (n<0?'−$':'$')+s};
+const fmt=n=>{const a=Math.abs(n);let s;if(a>=1e9)s=(a/1e9).toFixed(1).replace(/\.0$/,'')+'B';else if(a>=1e6)s=(a/1e6).toFixed(1).replace(/\.0$/,'')+'M';else if(a>=1000)s=Math.round(a/K)+'k';else s=String(Math.round(a));return (n<0?'−$':'$')+s};
 const pct=n=>Math.round(n*100)+'%';
 function log(t){const line='Y'+S.year+': '+t;S.log.unshift(line);if(S.log.length>60)S.log.pop();
   if(S.history)S.history.push({year:S.year,text:t});}
@@ -1580,8 +1580,8 @@ function netWorth(p){
   return Math.round(n);
 }
 function suggestedRounds(ages,timescale){const v=ages.filter(a=>a>0);const yrs=!v.length?10:Math.max(1,Math.min(70,RETIRE-Math.min(...v)));return (timescale==='month')?yrs*12:yrs;}
-function ageOf(p){return p.age?p.age+S.year-1:null}
-function endAge(p){return p.age?p.age+S.rounds:null}
+function ageOf(p){return p.age?p.age+Math.floor(elapsedYears()):null}
+function endAge(p){return p.age?p.age+Math.round(S.rounds/roundsPerYear()):null}
 
 /* ===================== YEAR FLOW ===================== */
 function startYear(){
@@ -1603,12 +1603,12 @@ function startYear(){
     let baseActions=3+Math.floor(p.bizzes.length/2)-jobTakesAction(p)-(p.office?1:0);
     if(p.mba)baseActions+=1;                                   // MBA = one extra action
     if(p.recoverUntil&&S.year<=p.recoverUntil)baseActions=Math.max(1,baseActions-2); // recovering from illness
-    if(p.bot&&S.botDifficulty==='hard')baseActions+=1;         // Ruthless: full-time operator
+    if(p.bot&&botDiff(p)==='hard')baseActions+=1;         // Ruthless: full-time operator
     // Actions accrue at the yearly rate no matter the timescale: monthly play banks a
     // fraction each round and you act once you've saved a whole action. Over a real year
     // you get the same number of actions either way, keeping both paces balanced.
     if(S.timescale==='month'){
-      p.actionBank=(p.actionBank||0)+baseActions*TS();
+      p.actionBank=(p.actionBank||0)+baseActions*TS()+(S.year===1?3:0);
       p.actions=Math.floor(p.actionBank+1e-9);
       p.actionBank-=p.actions;
     }else{
@@ -2937,7 +2937,7 @@ const ADV_EVENTS=[
   (p,b)=>{if(b.type!=='fire')return null;const n=3+Math.floor(Math.random()*6);b.fp.contracts+=n;b.fp.won+=n;return tf('A property manager moved {0} buildings to {1}.',n,bizName(b))},
 ];
 const ADV_DECISIONS={
-  buyout:{make:(p,b)=>({title:tf('Buyout offer for {0}',bizName(b)),body:tf('An investor offers {0} cash for the whole business (about 1.3× its value).',fmt(Math.round(bizValue(b)*1.3))),opts:['Sell it','Decline'],def:1,bi:p.bizzes.indexOf(b),amt:Math.round(bizValue(b)*1.3)}),
+  buyout:{make:(p,b)=>{const amt=Math.round(Math.max(bizValue(b),LVL(b.level,b.type).cost||BIZ[b.type].startup)*1.3);return {title:tf('Buyout offer for {0}',bizName(b)),body:tf('An investor offers {0} cash for the whole business (about 1.3× its value).',fmt(amt)),opts:['Sell it','Decline'],def:1,bi:p.bizzes.indexOf(b),amt}},
     run:(p,d,c)=>{const b=p.bizzes[d.bi];if(c!==0||!b)return t('You turned down the buyout.');p.bizzes.splice(d.bi,1);p.cash+=d.amt;return tf('You sold {0} for {1}.',bizName(b),fmt(d.amt))}},
   expand:{make:(p,b)=>({title:tf('Second location for {0}?',bizName(b)),body:tf('A great site came up. Opening costs {0} and adds about 20% revenue for good.',fmt(60*K*b.level)),opts:['Open it','Pass'],def:1,bi:p.bizzes.indexOf(b),amt:60*K*b.level}),
     run:(p,d,c)=>{const b=p.bizzes[d.bi];if(c!==0||!b)return t('You passed on the new location.');if(p.cash<d.amt)return t('Not enough cash — the site went to someone else.');p.cash-=d.amt;b.ops.bonus=(b.ops.bonus||0)+.2;return tf('{0} opened a second location.',bizName(b))}},
@@ -2968,9 +2968,9 @@ const ADV_ACT={
     p.cash-=c;p.actions--;b.ops.trained=1;b.ops.morale=Math.min(100,b.ops.morale+15);if(b.fp)b.fp.rep=Math.min(100,b.fp.rep+5);advNews(p,tf('Ran a training program at {0} ({1}).',bizName(b),fmt(c)))},
   fpSales(pid,bi){const p=turnOf(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b||!b.fp)return;const c=6*K;if(p.cash<c)return;p.cash-=c;p.actions--;const f=b.fp;
     const quotes=20+b.level*6;const win=Math.max(.05,Math.min(.75,.25+ADV_PRICE[f.rate].win/100+(f.rep-50)/250+((b.ops.staff&&b.ops.staff.est)||0)*.08));let n=0;for(let i=0;i<quotes;i++)if(Math.random()<win)n++;
-    f.contracts+=n;f.won+=n;fpAcctWin(p,b);advNews(p,tf('Sales push: sent {0} quotes, won {1} new contracts ({2}% win rate).',quotes,n,Math.round(win*100)))},
-  fpHire(pid,bi){const p=turnOf(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b||!b.fp)return;const c=8*K;if(p.cash<c)return;p.cash-=c;p.actions--;b.fp.techs++;advNews(p,tf('Hired a technician for {0}.',bizName(b)))},
-  fpLay(pid,bi){const p=myTurnP(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b||!b.fp||b.fp.techs<=1)return;b.fp.techs--;b.ops.morale=Math.max(0,b.ops.morale-10);advNews(p,tf('Laid off a technician at {0}.',bizName(b)))},
+    f.contracts+=n;f.won+=n;fpAcctWin(p,b);advNews(p,tf('Sales push: sent {0} quotes, won {1} new contracts ({2}% chance per quote).',quotes,n,Math.round(win*100)))},
+  fpHire(pid,bi){const p=turnOf(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b||!b.fp)return;const c=8*K;if(p.cash<c)return;p.cash-=c;p.actions--;if(typeof rFp==='function'){rFp(b.fp);b.fp.techList.push({n:rName(),skill:3,wage:FP_TECH_WAGE,ramp:1});b.fp.techs=b.fp.techList.length}else b.fp.techs++;advNews(p,tf('Hired a technician for {0}.',bizName(b)))},
+  fpLay(pid,bi){const p=myTurnP(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b||!b.fp||b.fp.techs<=1)return;b.fp.techs--;if(b.fp.techList)b.fp.techList.pop();b.ops.morale=Math.max(0,b.ops.morale-10);advNews(p,tf('Laid off a technician at {0}.',bizName(b)))},
   fpVan(pid,bi,buy){const p=myTurnP(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b||!b.fp)return;
     if(buy){if(p.cash<FP_VAN_BUY)return;p.cash-=FP_VAN_BUY;b.fp.vans++;b.fp.owned++;}else b.fp.vans++;},
   fpDiv(pid,bi,k){const p=turnOf(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];const D=FP_DIV[k];if(!b||!b.fp||!D||b.fp.div[k])return;if(p.cash<D.cost||b.fp.techs<D.techs)return;
@@ -3130,7 +3130,7 @@ function funStartYear(){if(!advOn())return;const ps=P();
   (S.takeovers||[]).filter(x=>x.year<S.year).forEach(x=>funTakeoverExec(x));S.takeovers=(S.takeovers||[]).filter(x=>x.year>=S.year);
   // underdog bonus
   const nws=ps.map(p=>netWorth(p)).sort((a,b)=>a-b),med=nws[Math.floor(nws.length/2)];
-  ps.forEach(p=>{p.sabUsed=0;if(ps.length>2&&netWorth(p)===nws[0]&&netWorth(p)<med*.4){p.actions+=1;p.cash+=25*K;p.underdog=(p.underdog||0)+1;advNews(p,tf('Underdog boost: +1 action and {0} to fight back.',fmt(25*K)))}});
+  ps.forEach(p=>{p.sabUsed=0;if(ps.length>2&&netWorth(p)===nws[0]&&netWorth(p)<med*.4&&(p.underdog||0)<3&&p.underdogY!==Math.floor(elapsedYears())){p.underdogY=Math.floor(elapsedYears());p.actions+=1;p.cash+=25*K;p.underdog=(p.underdog||0)+1;advNews(p,tf('Underdog boost: +1 action and {0} to fight back.',fmt(25*K)))}});
   // season pass
   ps.forEach(p=>{p.chal=p.chal||{};Object.keys(FUN_CHALLENGES).forEach(k=>{if(!p.chal[k]&&FUN_CHALLENGES[k][1](p)){p.chal[k]=S.year;p.xp=(p.xp||0)+50}});
     const lvl=Math.floor((p.xp||0)/100);while((p.passLvl||0)<lvl){p.passLvl=(p.passLvl||0)+1;const prize=10*K*p.passLvl;p.cash+=prize;advNews(p,tf('Season pass level {0}! Reward: {1}.',p.passLvl,fmt(prize)))}});
@@ -3176,7 +3176,7 @@ ACT.funSabotage=function(pid,oid,k){const p=turnOf(pid),o=P()[oid];const S2=FUN_
   if(Math.random()<.3){p.cash-=25*K;p.brand=Math.max(0,(p.brand||0)-10);advNews(p,tf('Your sabotage was exposed! You paid {0} and your reputation took a hit.',fmt(25*K)));advNews(o,tf('{0} tried to sabotage you and got caught.',p.name));return}
   const b=o.bizzes[Math.floor(Math.random()*o.bizzes.length)];advBizInit(b);p.sabWins=(p.sabWins||0)+1;
   if(k==='rumour'){b.ops.sat=Math.max(0,b.ops.sat-15);advNews(o,tf('A nasty rumour about {0} is spreading. Satisfaction −15.',bizName(b)))}
-  else if(k==='poach'){if(b.fp&&b.fp.techs>1)b.fp.techs--;else if(b.employees.length)b.employees.pop();b.ops.morale=Math.max(0,b.ops.morale-10);advNews(o,tf('A rival poached a key person from {0}.',bizName(b)))}
+  else if(k==='poach'){if(b.fp&&b.fp.techs>1){b.fp.techs--;if(b.fp.techList)b.fp.techList.pop()}else if(b.employees.length)b.employees.pop();b.ops.morale=Math.max(0,b.ops.morale-10);advNews(o,tf('A rival poached a key person from {0}.',bizName(b)))}
   else{const fine=b.ops.quality>=4?0:30*K;o.cash-=fine;advNews(o,fine?tf('A regulatory complaint against {0} stuck: fined {1}.',bizName(b),fmt(fine)):tf('A complaint against {0} was thrown out — your quality held up.',bizName(b)))}
   advNews(p,tf('Your {0} against {1} worked.',t(S2.name).toLowerCase(),o.name))};
 /* Alliances */
@@ -3198,7 +3198,7 @@ const R_TERMS={net15:{name:'Net 15',days:15,rev:0},net30:{name:'Net 30',days:30,
 const rName=()=>R_FIRST[Math.floor(Math.random()*R_FIRST.length)]+' '+R_LAST[Math.floor(Math.random()*R_LAST.length)];
 function rEcon(){if(!S.econ)S.econ={rate:2.75,oil:58,cpi:2.2,cpiIdx:1,src:'Bank of Canada 2.75% (Dec 9, 2026)'};return S.econ}
 function rInit(p){p.rrsp=p.rrsp||0;p.tfsa=p.tfsa||0;p.rrspRoom=p.rrspRoom==null?20*K:p.rrspRoom;p.tfsaRoom=p.tfsaRoom==null?7*K:p.tfsaRoom;if(p.energy==null)p.energy=100;p.loc=p.loc||{limit:0,bal:0};}
-function rFp(f){f.techList=f.techList||Array.from({length:f.techs},()=>({n:rName(),skill:3,wage:FP_TECH_WAGE,ramp:0}));f.techs=f.techList.length;
+function rFp(f){f.techList=f.techList||[];while(f.techList.length<f.techs)f.techList.push({n:rName(),skill:3,wage:FP_TECH_WAGE,ramp:0});while(f.techList.length>f.techs&&f.techList.length>1)f.techList.pop();f.techs=f.techList.length;
   f.vanAge=f.vanAge==null?2:f.vanAge;f.cert=f.cert||{};Object.keys(f.div).forEach(k=>{if(f.div[k]&&f.cert[k]==null)f.cert[k]=S.year});(f.accts||[]).forEach(rAcct)}
 function rAcct(a){if(!a.contact){a.contact=rName();a.sat=70;a.renew=S.year+yearsToRounds(3)}}
 function rCapMult(f){if(!f.techList||!f.techList.length)return 1;const avg=f.techList.reduce((s,x)=>s+x.skill,0)/f.techList.length;const ramp=f.techList.filter(x=>x.ramp>0).length;
@@ -3288,6 +3288,7 @@ Object.assign(ACT,REAL_ACT);
 function realCands(){if(!advOn())return;if(!S.cands||S.candYear!==S.year){S.candYear=S.year;S.cands=Array.from({length:4},()=>{const sk=1+Math.floor(Math.random()*5);return{n:rName(),skill:sk,wage:Math.round((58+sk*7+Math.random()*8)*K/1000)*1000,notice:Math.random()<.5}})}}
 
 livingCost=(function(f){return function(p){return Math.round(f(p)*rLivingMult())}})(livingCost);
+(function(){const _l=ACT.launch;ACT.launch=function(...a){const r=_l.apply(null,a);if(advOn())advInit();return r}})();
 (function(){const _et=ACT.endTurn;ACT.endTurn=function(pid){const q=P()[pid];if(q)q.actLeft=q.actions;return _et(pid)}})();
 
 /* ===================== AUTOPILOT, NEGOTIATION TABLE, LESSONS (engine) ===================== */
@@ -3508,7 +3509,7 @@ function closeSheet(){if(sheetEl){sheetEl.remove();sheetEl=null}}
 const opt=(label,sub,price,fn,dis)=>`<button class="btn" ${dis?'disabled':''} onclick="${fn}"><span>${label}${sub?`<small>${sub}</small>`:''}</span>${price!=null&&price!==''?`<span class="price">${esc(price)}</span>`:''}</button>`;
 let lastNote=0;
 function showNote(){if(!S||!S.note||S.note.seq<=lastNote)return;const n=S.note;const forMe=n.broadcast||NET.mode==='local'||n.pid===NET.pid;lastNote=n.seq;if(!forMe)return;sheet(esc(n.title),`${n.dice?`<div class="dice">${n.dice}</div>`:''}<p class="note-body">${esc(n.body)}</p><button class="btn primary" onclick="closeSheet()" style="justify-content:center">OK</button>`,true);}
-const hostOnly=(label,fn)=>isHost()?`<button class="btn primary" onclick="${fn}">${label}</button>`:`<div class="status">Waiting for the host…</div>`;
+const hostOnly=(label,fn)=>isHost()?`<button class="btn primary" onclick="${fn}">${label}</button>`:`<div class="status">${NET.mode==='net'?t('Tap “I’m ready” at the top when you’re done here.'):t('Waiting for the host…')}</div>`;
 function estText(r){const n=Math.max(2,NET.lobby.length||3);return `About ${Math.round(r*n*2.5)} min with ${n} players.`+(r>20?' That is a long session — 10–15 rounds plays in an evening.':'')}
 
 /* ===================== SCREENS ===================== */
@@ -4065,7 +4066,7 @@ function assetsPanel(p){
   ${p.props.map(pr=>{const isHome=pr===residence(p);return`<div class="row"><span class="l">${PROP[pr.kind].name}${isHome?` <span class="biztag">${t("home")}</span>`:''}<small>${isHome?`upkeep ~${fmt(Math.round(propValue(pr)*PROP[pr.kind].upkeep))}/yr`:`rents ${fmt(PROP[pr.kind].rent)}/yr`}</small></span><span class="v">${fmt(propValue(pr))}</span></div>`}).join('')}
   ${p.vehicles.map(v=>`<div class="row"><span class="l">${VEH[v.kind].name}</span><span class="v">${fmt(v.value)}</span></div>`).join('')}
   ${p.stocks?`<div class="row"><span class="l">${t("Investments")}<small>${p.stocks} × ${fmt(S.stockPx)}</small></span><span class="v">${fmt(p.stocks*S.stockPx)}</span></div>`:''}
-  ${p.loans.map((l,i)=>`<div class="row"><span class="l neg">${l.mortgage?t('Mortgage'):t('Loan')} ${fmt(l.bal)}<small>${pct(l.rate)} · ${l.yrs} yr${l.yrs===1?'':'s'} left · ${l.lender!=null?esc(P()[l.lender].name):'Central Bank'} · ${tf("pays {0}/yr",fmt(loanPayment(l)))}</small></span><span class="v"><button class="pill o" onclick="dispatch('repay',${i})" ${p.cash<l.bal?'disabled':''}>${t("Repay")} ${fmt(l.bal)}</button></span></div>`).join('')}
+  ${p.loans.map((l,i)=>`<div class="row"><span class="l neg">${l.mortgage?t('Mortgage'):t('Loan')} ${fmt(l.bal)}<small>${pct(l.rate)} · ${(y=>{const yy=Math.floor(y+1e-6),mm=Math.round((y-yy)*12);return (yy?yy+' yr'+(yy===1?'':'s'):'')+(mm?' '+mm+' mo':'')||'0 mo'})(l.yrs)} left · ${l.lender!=null?esc(P()[l.lender].name):'Central Bank'} · ${tf("pays {0}/yr",fmt(loanPayment(l)))}</small></span><span class="v"><button class="pill o" onclick="dispatch('repay',${i})" ${p.cash<l.bal?'disabled':''}>${t("Repay")} ${fmt(l.bal)}</button></span></div>`).join('')}
   </div>`;}
 
 function spectate(p){el(`${topbar(turnLabel())}<h2>${esc(p.name)}</h2><div class="status">${t("Waiting for")} ${esc(p.name)} ${t("to finish their turn…")}</div>
@@ -4406,7 +4407,7 @@ function close(){
   ${P().map(p=>`<div class="card"><h3>${esc(p.name)}${p.age?` <span class="muted small">age ${ageOf(p)}</span>`:''}</h3>
   ${(p.taxLines||[]).map(([lbl,v])=>`<div class="row"><span class="l">${esc(tline(lbl))}</span><span class="v neg">${fmt(v)}</span></div>`).join('')||`<div class="row"><span class="l muted">${t("No tax owed this year")}</span></div>`}
   <div class="row"><b class="l">${p.locked?t('Locked score'):t('Net worth')}</b><b class="v">${fmt(score(p))}</b></div></div>`).join('')}
-  ${NET.mode==='net'&&NET.pid!=null&&P()[NET.pid]?coachCard(P()[NET.pid])+`<button class="btn quiet" onclick="printReport()">📄 ${t('Download my report (PDF)')}</button>`:''}
+  ${NET.mode==='net'&&NET.pid!=null&&P()[NET.pid]?coachCard(P()[NET.pid])+`<button class="btn quiet" onclick="printReport()">📄 ${t('Print / save my report as PDF')}</button>`:''}
   ${hostOnly(`${t(S.timescale==='month'?"Begin month":"Begin year")} ${S.year+1}`,(NET.solo?"":"window._handed=false;")+"dispatch('advance')")}`);
 }
 /* Draw a net-worth-over-time line chart into the PDF. */
@@ -4640,7 +4641,7 @@ function debrief(){
 
 function final(){
   const ranked=P().slice().sort((a,b)=>score(b)-score(a));const top=score(ranked[0]);
-  el(`<div class="hand"><p class="muted">${t("After")} ${S.rounds} ${t("years")}</p><h1>${esc(ranked[0].name)} ${t("wins")}</h1><p class="muted">${t("Net worth at 75:")} ${fmt(top)}</p></div>
+  el(`<div class="hand"><p class="muted">${t("After")} ${S.rounds} ${t(S.timescale==='month'?'months':'years')}</p>${S.lesson&&typeof lessonResult==='function'?`<h1>${lessonResult().passed?t('Lesson passed ✓'):t('Lesson not passed')}</h1><p class="muted">${esc(t(LESSONS[S.lesson].goal))}</p>`:`<h1>${esc(ranked[0].name)} ${t("wins")}</h1>`}<p class="muted">${ranked[0].age?t("Net worth at 75:"):t("Final net worth:")} ${fmt(top)}</p></div>
   <div class="card">${ranked.map((p,i)=>`<div class="rank"><span class="n">${i+1}</span><span class="m">${esc(p.name)}${endAge(p)?` <span class="muted small">${t("finishes at")} ${endAge(p)}</span>`:''}<br><small class="muted">${p.locked?`${t("Score locked in year")} ${p.locked.year}`:(p.bizzes.map(b=>bizName(b)+' L'+b.level).join(', ')||t('No business'))} · ${p.props.length} ${t("properties")} · ${fmt(p.cash)}</small><div class="bar"><i style="width:${Math.max(2,Math.round(score(p)/top*100))}%"></i></div></span><span class="w">${fmt(score(p))}</span></div>`).join('')}</div>
   <button class="btn quiet" onclick="_debrief=true;render()">${t("See what drove each result")}</button>
   <button class="btn quiet" onclick="downloadLog()">${t("Download the game log (PDF)")}</button>
