@@ -1,16 +1,15 @@
-# One-click deploy to Render (https://render.com).
-# In Render: New + → "Blueprint" → connect the repo/folder that contains these files.
-# Render reads this file and stands the game up at a public https URL automatically.
 services:
   - type: web
     name: empire-dfp
     runtime: node
     plan: free
-    buildCommand: ""        # no build step — the server has zero dependencies
+    buildCommand: npm install --omit=dev
     startCommand: node empire-server.js
+    healthCheckPath: /healthz
     envVars:
       - key: NODE_VERSION
         value: "20"
-    # Render provides PORT automatically; the server already reads process.env.PORT.
-    healthCheckPath: /
-    autoDeploy: true
+      - key: ADMIN_EMAIL
+        value: martin@defensefirepro.com
+      - key: DATABASE_URL
+        sync: false

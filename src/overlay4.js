@@ -1,0 +1,106 @@
+/* ===== HOSTED MODE v24: accounts, dashboard, saved long-running games ===== */
+if(location.protocol!=='file:'){(function(){
+  NET.mode='net';NET.host=-1;NET.online=[];
+  const A={user:null,setup:false,games:[],paces:{},users:null,tab:'games',msg:'',gid:null,meta:null,pick:{}};
+  window._A=A;
+  async function call(p,body){try{const r=await fetch(p,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined,credentials:'same-origin'});
+    const j=await r.json().catch(()=>({error:'Server error'}));if(r.status===401&&A.user){A.user=null;A.gid=null;S=null;VIEW='home';render()}return j}catch(e){return{error:t('Cannot reach the game server.')}}}
+  const val=id=>{const e=document.getElementById(id);return e?e.value:''};
+  const left=ms=>{if(!ms)return'';const d=ms-Date.now();if(d<=60e3)return t('any minute');const h=d/36e5;return h>=48?Math.round(h/24)+' '+t('days'):h>=1?Math.round(h)+' h':Math.round(d/6e4)+' min'};
+  const btnS='min-height:0;padding:10px;justify-content:center';
+  // ---- actions available from onclick
+  window.acct={
+    async login(){A.msg='';const r=await call('/api/login',{email:val('em'),password:val('pw')});if(r.error){A.msg=r.error;render();return}A.user=r.user;await acct.loadGames();},
+    async setup(){const r=await call('/api/setup',{email:val('em'),name:val('nm'),age:+val('ag')||0,password:val('pw')});if(r.error){A.msg=r.error;render();return}A.user=r.user;A.msg='';await acct.loadGames();},
+    async logout(){await call('/api/logout',{});A.user=null;A.gid=null;S=null;render();},
+    async changePw(){const r=await call('/api/password',{old:val('opw'),password:val('npw')});A.msg=r.error||t('Password updated.');if(r.user)A.user=r.user;render();},
+    async profile(){const r=await call('/api/profile',{name:val('pn'),age:+val('pa')||0});A.msg=r.error||t('Profile saved.');if(r.user)A.user=r.user;render();},
+    async loadGames(){const r=await call('/api/games');if(!r.error){A.games=r.games;A.paces=r.paces}if(A.user&&A.user.isAdmin&&!A.users){const u=await call('/api/users');if(u.users)A.users=u.users}VIEW='home';render();},
+    async loadUsers(){const u=await call('/api/users');if(u.users)A.users=u.users;render();},
+    tab(x){A.tab=x;A.msg='';render();},
+    async addUser(){const r=await call('/api/users',{email:val('ue'),name:val('un'),age:+val('ua')||0,password:val('up'),isAdmin:document.getElementById('uadm').checked});
+      A.msg=r.error||tf('Account created for {0}. Give them the temporary password — they will set their own on first sign-in.',r.user.email);if(!r.error)await acct.loadUsers();else render();},
+    async reset(id,name){const p=prompt(tf('New temporary password for {0} (8+ characters):',name));if(!p)return;const r=await call('/api/users/'+id+'/reset',{password:p});A.msg=r.error||t('Password reset. They will choose a new one when they sign in.');render();},
+    async remove(id,name){if(!confirm(tf('Remove {0}\'s account? Their past games stay.',name)))return;const r=await call('/api/users/'+id+'/remove',{});A.msg=r.error||t('Account removed.');await acct.loadUsers();},
+    toggle(id){A.pick[id]=!A.pick[id];},
+    async create(){const uids=Object.keys(A.pick).filter(k=>A.pick[k]).map(Number);
+      const r=await call('/api/games',{name:val('gn'),uids,pace:val('gp'),rounds:+val('gr')||0,timescale:val('gt')});
+      if(r.error){A.msg=r.error;render();return}A.pick={};A.tab='games';A.msg=t('Game created and started.');await acct.loadGames();},
+    async advance(id){await call('/api/games/'+id+'/advance',{});await acct.loadGames();},
+    async del(id,name){if(!confirm(tf('Delete the game "{0}"? This cannot be undone.',name)))return;await call('/api/games/'+id+'/delete',{});await acct.loadGames();},
+    open(id){A.gid=id;last='';_debrief=false;_balance=false;_standings=false;poll();},
+    back(){A.gid=null;S=null;VIEW='home';acct.loadGames();},
+    async ready(){if(!A.gid)return;await call('/api/games/'+A.gid+'/ready',{});poll();},
+  };
+  dispatch=function(fn,...args){if(fn==='restart'){acct.back();return}if(!A.gid)return;call('/api/games/'+A.gid+'/act',{fn,args}).then(poll);};
+  let last='';
+  async function poll(){if(!A.gid)return;const id=A.gid;const r=await call('/api/games/'+id+'/state');if(A.gid!==id)return;
+    if(r.error){A.msg=r.error;A.gid=null;S=null;VIEW='home';render();return}
+    NET.pid=r.pid;NET.host=r.admin?r.pid:-1;NET.online=r.online||[];A.meta=r;
+    const sig=JSON.stringify([r.S,r.ready,r.deadline,r.online,r.status]);if(sig===last)return;last=sig;
+    S=r.S;VIEW='game';if(!document.querySelector('.sheet-bg'))render();}
+  setInterval(()=>{if(A.gid&&!document.hidden)poll()},3000);
+  setInterval(()=>{if(!A.gid&&A.user&&VIEW==='home'&&!document.hidden&&!document.activeElement?.matches('input,select'))acct.loadGames()},60000);
+  const brand=`<p class="muted">${t("Start it. Build it. Sell it. Own it.")}</p><h1>EMPIRE</h1><p class="muted">${t("DFP Business Challenge")}</p>`;
+  const msg=()=>A.msg?`<div class="status">${esc(A.msg)}</div>`:'';
+  function gameRow(g){const done=g.status==='done';const you=g.you>=0;
+    const st=done?t('Finished'):g.yourTurn?`<b style="color:var(--gold)">${t("Your turn!")}</b>`:g.needsReady?`<b style="color:var(--gold)">${t("Your input needed")}</b>`:g.actorName?tf("Waiting on {0}",esc(g.actorName)):t("In progress");
+    return `<div class="card" style="text-align:left"><div class="row"><span class="l"><b>${esc(g.name)}</b></span><span class="v muted small">${g.year?`${t(g.timescale==='month'?'Month':'Year')} ${g.year} ${t("of")} ${g.rounds}`:''}</span></div>
+      <div class="small muted">${esc(g.players.join(', '))}</div>
+      <div class="row"><span class="l">${st}</span><span class="v small muted">${!done&&g.deadline?t('auto-continues in')+' '+left(g.deadline):''}</span></div>
+      ${you?`<button class="btn primary" style="${btnS}" onclick="acct.open(${g.id})">${done?t("See results"):t("Open game")}</button>`:''}
+      ${A.user.isAdmin&&!done?`<div class="grid2" style="margin-top:6px"><button class="btn quiet" style="${btnS}" onclick="acct.advance(${g.id})">${t("Advance now")}</button><button class="btn quiet" style="${btnS}" onclick="acct.del(${g.id},'${esc(g.name).replace(/'/g,'')}')">${t("Delete")}</button></div>`
+        :A.user.isAdmin?`<button class="btn quiet" style="${btnS};margin-top:6px" onclick="acct.del(${g.id},'${esc(g.name).replace(/'/g,'')}')">${t("Delete")}</button>`:''}</div>`}
+  function adminCreate(){const us=A.users||[];const sug=suggestedRounds(us.filter(u=>A.pick[u.id]).map(u=>u.age||0));
+    return `<div class="card" style="text-align:left"><h3>${t("New game")}</h3>
+      <label class="small">${t("Game name")}</label><input id="gn" maxlength="40" placeholder="${t("e.g. Sales team — Winter 2027")}">
+      <label class="small">${t("Players")}</label>${us.map(u=>`<label class="row" style="cursor:pointer"><span class="l"><input type="checkbox" style="width:auto;margin:0 8px 0 0" ${A.pick[u.id]?'checked':''} onchange="acct.toggle(${u.id})">${esc(u.name)}</span><span class="v small muted">${esc(u.email)}</span></label>`).join('')}
+      <label class="small">${t("Pace")}</label><select id="gp">${Object.entries(A.paces).map(([k,p])=>`<option value="${k}" ${k==='standard'?'selected':''}>${t(p.label)} — ${p.turnH} h ${t("per turn")}, ${p.phaseH} h ${t("per phase")}</option>`).join('')}</select>
+      <label class="small">${t("Time scale")}</label><select id="gt"><option value="year">${t("By year")}</option><option value="month">${t("By month")}</option></select>
+      <label class="small">${t("Number of rounds (years, or months)")}</label><input id="gr" type="number" min="1" max="960" placeholder="${sug||20}">
+      <p class="small muted">${t("Standard pace: each player gets 24 h for their turn and each shared phase lasts up to 12 h, so a year takes about a week and a 20-year game runs 4–5 months. Phases finish early when everyone is ready.")}</p>
+      <button class="btn primary" onclick="acct.create()">${t("Create and start")}</button></div>`}
+  function adminUsers(){const us=A.users||[];return `<div class="card" style="text-align:left"><h3>${t("Team accounts")}</h3>
+      ${us.map(u=>`<div class="row"><span class="l">${esc(u.name)}${u.isAdmin?' <span class="small muted">admin</span>':''}<br><span class="small muted">${esc(u.email)}${u.mustChange?' · '+t('temp password'):''}</span></span><span class="v"><button class="btn quiet" style="${btnS};display:inline-flex;width:auto" onclick="acct.reset(${u.id},'${esc(u.name).replace(/'/g,'')}')">${t("Reset")}</button>${u.id!==A.user.id?` <button class="btn quiet" style="${btnS};display:inline-flex;width:auto" onclick="acct.remove(${u.id},'${esc(u.name).replace(/'/g,'')}')">${t("Remove")}</button>`:''}</span></div>`).join('')}</div>
+    <div class="card" style="text-align:left"><h3>${t("Add a team member")}</h3>
+      <label class="small">${t("Email")}</label><input id="ue" type="email" autocomplete="off"><label class="small">${t("Name shown in games")}</label><input id="un" maxlength="20">
+      <label class="small">${t("Age (optional — sets their retirement clock)")}</label><input id="ua" type="number" min="5" max="99">
+      <label class="small">${t("Temporary password (8+ characters)")}</label><input id="up" type="text" autocomplete="off">
+      <label class="row" style="cursor:pointer"><span class="l"><input id="uadm" type="checkbox" style="width:auto;margin:0 8px 0 0">${t("Admin (can create games and manage accounts)")}</span></label>
+      <button class="btn primary" onclick="acct.addUser()">${t("Create account")}</button></div>`}
+  function profileCard(){const u=A.user;return `<div class="card" style="text-align:left"><h3>${t("My profile")}</h3>
+      <label class="small">${t("Name shown in games")}</label><input id="pn" maxlength="20" value="${esc(u.name)}"><label class="small">${t("Age")}</label><input id="pa" type="number" min="5" max="99" value="${u.age||''}">
+      <button class="btn quiet" onclick="acct.profile()">${t("Save profile")}</button></div>
+    <div class="card" style="text-align:left"><h3>${t("Change password")}</h3>${u.mustChange?'':`<label class="small">${t("Current password")}</label><input id="opw" type="password" autocomplete="current-password">`}
+      <label class="small">${t("New password (8+ characters)")}</label><input id="npw" type="password" autocomplete="new-password"><button class="btn quiet" onclick="acct.changePw()">${t("Update password")}</button></div>
+    <button class="btn ghost" onclick="acct.logout()">${t("Sign out")}</button>`}
+  home=function(){
+    if(!A.user){el(`<div class="hand">${brand}
+      <div class="grid2" style="margin:6px 0 14px"><button class="btn ${LANG==='en'?'':'quiet'}" style="${btnS}" onclick="setLang('en')">English</button><button class="btn ${LANG==='fr'?'':'quiet'}" style="${btnS}" onclick="setLang('fr')">Français</button></div>${msg()}
+      ${A.setup?`<div class="card" style="text-align:left"><h3>${t("First-time setup")}</h3><p class="small muted">${t("Create the administrator account. You can add your team after this.")}</p>
+        <label class="small">${t("Email")}</label><input id="em" type="email" autocomplete="username"><label class="small">${t("Your name")}</label><input id="nm" maxlength="20"><label class="small">${t("Age (optional)")}</label><input id="ag" type="number" min="5" max="99">
+        <label class="small">${t("Password (8+ characters)")}</label><input id="pw" type="password" autocomplete="new-password"></div><button class="btn primary" onclick="acct.setup()">${t("Create admin account")}</button>`
+      :`<div class="card" style="text-align:left"><label class="small">${t("Email")}</label><input id="em" type="email" autocomplete="username"><label class="small">${t("Password")}</label><input id="pw" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')acct.login()"></div>
+        <button class="btn primary" onclick="acct.login()">${t("Sign in")}</button><p class="small muted">${t("No account yet? Ask your manager to add you.")}</p>`}
+      <button class="btn ghost" onclick="_tut=0;VIEW='tutorial';render()">${t("How to play — tutorial")}</button><p class="small muted" style="opacity:.5">${VERSION}</p></div>`);return}
+    if(A.user.mustChange){el(`<div class="hand"><h1>${t("Welcome")}, ${esc(A.user.name)}</h1><p class="muted">${t("Choose your own password to finish setting up your account.")}</p>${msg()}
+      <div class="card" style="text-align:left"><label class="small">${t("New password (8+ characters)")}</label><input id="npw" type="password" autocomplete="new-password"></div><button class="btn primary" onclick="acct.changePw()">${t("Save password")}</button></div>`);return}
+    const adm=A.user.isAdmin;const tabs=[['games',t('My games')],...(adm?[['new',t('New game')],['team',t('Team')]]:[]),['me',t('Profile')]];
+    const mine=A.games.filter(g=>g.you>=0&&g.status==='active'),others=A.games.filter(g=>!(g.you>=0&&g.status==='active'));
+    el(`<div class="hand"><h1>EMPIRE</h1><p class="muted">${tf("Signed in as {0}",esc(A.user.name))}</p>
+      <div class="grid2" style="grid-template-columns:repeat(${tabs.length},1fr);margin:6px 0 14px">${tabs.map(([k,l])=>`<button class="btn ${A.tab===k?'':'quiet'}" style="${btnS}" onclick="acct.tab('${k}')">${l}</button>`).join('')}</div>${msg()}
+      ${A.tab==='games'?(A.games.length?mine.map(gameRow).join('')+(others.length?`<h3 style="text-align:left">${adm?t('Other and finished games'):t('Finished games')}</h3>`+others.map(gameRow).join(''):'')
+        :`<div class="status">${adm?t("No games yet. Add your team under Team, then start one under New game."):t("You're not in any games yet. Your manager will add you.")}</div>`)
+      :A.tab==='new'?adminCreate():A.tab==='team'?adminUsers():profileCard()}
+      <button class="btn ghost" onclick="_tut=0;VIEW='tutorial';render()">${t("How to play — tutorial")}</button><p class="small muted" style="opacity:.5">${VERSION}</p></div>`)};
+  lobby=function(){VIEW='home';home()};
+  const _tb=topbar;topbar=function(ph){const m=A.meta;if(!m||!S)return _tb(ph);
+    const dots=P().map(p=>`<span title="${esc(p.name)}" style="display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 2px;background:${NET.online[p.id]?'var(--gold)':'#777'}"></span>`).join('');
+    let bar='';const dl=m.status==='active'&&m.deadline?left(m.deadline):'';
+    if(S.screen==='act'){const a=actor();bar=a.id===NET.pid?tf("Your turn — it ends automatically in {0}.",dl):tf("{0}'s turn — auto-ends in {1}.",esc(a.name),dl);}
+    else if(S.screen!=='final'){const n=P().filter(p=>m.ready[p.id]).length,me=m.ready[NET.pid];
+      bar=`${tf("{0} of {1} ready · continues when everyone is ready or in {2}.",n,P().length,dl)} ${me?`<b>${t("You're ready ✓")}</b>`:`<button class="btn primary" style="${btnS};display:inline-flex;width:auto;margin-left:6px" onclick="acct.ready()">${t("I'm ready")}</button>`}`;}
+    return `<div class="small" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><a href="#" onclick="acct.back();return false" style="color:var(--gold)">◀ ${t("My games")}</a><span class="muted">${esc(m.name)}</span></div>`+_tb(ph)+
+      `<div class="small muted" style="margin:-8px 0 10px">${dots}</div>`+(bar?`<div class="status" style="text-align:left">${bar}</div>`:'');};
+  (async()=>{const r=await call('/api/me');A.user=r.user||null;A.setup=!!r.setup;if(A.user)await acct.loadGames();else render();})();
+})();}

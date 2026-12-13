@@ -1,0 +1,173 @@
+// ===== EMPIRE hosted server: accounts, saved long-running games, real-time deadlines =====
+const crypto=require('crypto'),fs=require('fs'),path=require('path');
+const sb={console,setTimeout,clearTimeout};vm.createContext(sb);vm.runInContext(ENGINE,sb);
+const G=sb.EMPIRE_API;
+const ADMIN_EMAIL=String(process.env.ADMIN_EMAIL||'').toLowerCase().trim();
+const HOSTONLY={advance:1,countVotes:1,renegotiateDone:1};
+const BLOCKED={restart:1};
+const PACES={fast:{label:'Fast test',turnH:1,phaseH:0.5},standard:{label:'Standard',turnH:24,phaseH:12},relaxed:{label:'Relaxed',turnH:48,phaseH:24},slow:{label:'Slow',turnH:72,phaseH:36}};
+const H=3600e3;
+
+// ---------- storage: everything kept in memory, written through to Postgres (or a JSON file locally) ----------
+const mem={user:new Map(),session:new Map(),game:new Map()};
+let backend;
+async function initStore(){
+  if(process.env.DATABASE_URL){
+    const pg=global.__PG||require('pg');
+    const pool=new pg.Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.PGSSL==='off'?false:{rejectUnauthorized:false},max:4});
+    await pool.query('create table if not exists empire_store(kind text not null,id text not null,data jsonb not null,updated timestamptz default now(),primary key(kind,id))');
+    const rows=(await pool.query('select kind,id,data from empire_store')).rows;
+    rows.forEach(r=>{const m=mem[r.kind];if(m)m.set(r.kind==='session'?r.id:Number(r.id),typeof r.data==='string'?JSON.parse(r.data):r.data)});
+    const chain=new Map();
+    backend={name:'postgres',
+      put:(kind,id,data)=>{const k=kind+':'+id;const p=(chain.get(k)||Promise.resolve()).then(()=>pool.query(
+        'insert into empire_store(kind,id,data,updated) values($1,$2,$3,now()) on conflict(kind,id) do update set data=excluded.data,updated=now()',[kind,String(id),JSON.stringify(data)])).catch(e=>console.error('save failed',k,e.message));chain.set(k,p);return p},
+      del:(kind,id)=>pool.query('delete from empire_store where kind=$1 and id=$2',[kind,String(id)]).catch(e=>console.error('delete failed',e.message))};
+  }else{
+    const file=process.env.DATA_FILE||path.join(__dirname,'empire-data.json');
+    try{const d=JSON.parse(fs.readFileSync(file,'utf8'));for(const k in mem)(d[k]||[]).forEach(([id,v])=>mem[k].set(id,v))}catch(e){}
+    let t=null;const flush=()=>{t=null;const o={};for(const k in mem)o[k]=[...mem[k]];fs.writeFileSync(file+'.tmp',JSON.stringify(o));fs.renameSync(file+'.tmp',file)};
+    backend={name:'file '+file,put:()=>{if(!t)t=setTimeout(flush,300)},del:()=>{if(!t)t=setTimeout(flush,300)},flush};
+    console.log('  NOTE: no DATABASE_URL set — saving to a local file. On Render free, set DATABASE_URL so games survive restarts.');
+  }
+}
+const save=(kind,id)=>backend.put(kind,id,mem[kind].get(id));
+const nextId=m=>Math.max(0,...m.keys())+1;
+
+// ---------- accounts ----------
+const hashPw=(pw,salt=crypto.randomBytes(16).toString('hex'))=>salt+':'+crypto.scryptSync(String(pw),salt,64).toString('hex');
+function checkPw(pw,stored){const[salt,h]=String(stored||'').split(':');if(!salt||!h)return false;const a=Buffer.from(h,'hex'),b=crypto.scryptSync(String(pw),salt,64);return a.length===b.length&&crypto.timingSafeEqual(a,b)}
+const pub=u=>u&&{id:u.id,email:u.email,name:u.name,age:u.age||0,isAdmin:!!u.isAdmin,mustChange:!!u.mustChange};
+const findEmail=e=>[...mem.user.values()].find(u=>u.email===String(e||'').toLowerCase().trim());
+const validPw=p=>typeof p==='string'&&p.length>=8&&p.length<=200;
+function cookieOf(req){const m=/(?:^|;\s*)sid=([a-f0-9]{64})/.exec(req.headers.cookie||'');return m?m[1]:null}
+function userOf(req){const t=cookieOf(req);const s=t&&mem.session.get(t);if(!s)return null;const u=mem.user.get(s.uid);return u&&!u.disabled?u:null}
+function newSession(res,req,u){const t=crypto.randomBytes(32).toString('hex');mem.session.set(t,{uid:u.id,created:Date.now()});save('session',t);
+  const secure=(req.headers['x-forwarded-proto']||'').includes('https')?'; Secure':'';
+  res.setHeader('Set-Cookie','sid='+t+'; HttpOnly; Path=/; SameSite=Lax; Max-Age=31536000'+secure);}
+const fails=new Map();
+const tooMany=ip=>{const f=fails.get(ip);return f&&f.n>=10&&Date.now()-f.t<15*60e3};
+const noteFail=ip=>{const f=fails.get(ip);if(!f||Date.now()-f.t>15*60e3)fails.set(ip,{n:1,t:Date.now()});else f.n++};
+
+// ---------- games ----------
+const seen={};// gameId -> {pid:lastSeen}
+function summarize(g){G.loadS(g.S);const S=G.getS();const n=S.players.length;const a=S.players[(S.first+S.turn)%n];
+  g.sum={screen:S.screen,year:S.year,rounds:S.rounds,timescale:S.timescale||'year',actor:S.screen==='act'&&a?a.id:-1,
+    leader:S.players.slice().sort((x,y)=>(y.score||0)-(x.score||0))[0]?.name||''};}
+function stepKey(S){return S.year+'|'+S.screen+'|'+(S.screen==='act'?S.turn:'')}
+function withGame(g,fn){
+  G.loadS(g.S);const before=stepKey(G.getS());
+  try{fn(G.getS())}catch(e){console.error('game',g.id,'action error',e.message)}
+  const S=G.getS();if(!S)return;g.S=G.dumpS();
+  const key=stepKey(S);
+  if(key!==before||!g.deadline){g.ready={};g.deadline=Date.now()+H*(S.screen==='act'?g.cfg.turnH:g.cfg.phaseH)}
+  if(S.screen==='final'){g.status='done';g.deadline=0}
+  g.updated=Date.now();summarize(g);save('game',g.id);
+}
+function autoStep(g){
+  withGame(g,S=>{const A=G.ACT;
+    if(S.screen==='act'){const a=S.players[(S.first+S.turn)%S.players.length];A.endTurn(a.id)}
+    else if(S.screen==='election')A.countVotes(0);
+    else if(S.screen==='renegotiate')A.renegotiateDone(0);
+    else if(S.screen!=='final')A.advance(0);
+  });
+}
+function tick(){const now=Date.now();
+  for(const g of mem.game.values())if(g.status==='active'&&g.deadline&&now>=g.deadline){const k=g.sum&&g.sum.screen+g.sum.year+g.sum.actor;autoStep(g);
+    if(g.status==='active'&&g.deadline<=now)g.deadline=now+H*g.cfg.phaseH;// never spin on a stuck step
+  }}
+setInterval(tick,60e3);
+function pidIn(g,u){return u?g.players.findIndex(p=>p.uid===u.id):-1}
+function gameCard(g,u){const me=pidIn(g,u);const s=g.sum||{};
+  return{id:g.id,name:g.name,status:g.status,players:g.players.map(p=>p.name),you:me,year:s.year,rounds:s.rounds,timescale:s.timescale,screen:s.screen,
+    actor:s.actor,actorName:s.actor>=0?g.players[s.actor]?.name:'',yourTurn:me>=0&&s.actor===me,deadline:g.deadline,pace:g.cfg.pace,
+    needsReady:me>=0&&s.screen!=='act'&&s.screen!=='final'&&!(g.ready||{})[me],created:g.created}}
+
+// ---------- http ----------
+function send(res,code,type,b){res.writeHead(code,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(b)}
+const json=(res,o,code=200)=>send(res,code,'application/json',JSON.stringify(o));
+function readBody(req){return new Promise(r=>{let d='';req.on('data',c=>{d+=c;if(d.length>2e5)req.destroy()});req.on('end',()=>{try{r(JSON.parse(d||'{}'))}catch(e){r({})}})})}
+const server=http.createServer(async(req,res)=>{try{
+  const u=new URL(req.url,'http://x');const P=u.pathname;const M=req.method;
+  if(P==='/'||P==='/index.html'){send(res,200,'text/html; charset=utf-8',CLIENT_HTML);return}
+  if(P==='/healthz'){json(res,{ok:true,store:backend.name});return}
+  if(!P.startsWith('/api/')){send(res,404,'text/plain','Not found');return}
+  if(M==='POST'&&!(req.headers['content-type']||'').includes('application/json')){json(res,{error:'Bad request'},400);return}
+  tick();
+  const ip=(req.headers['x-forwarded-for']||req.socket.remoteAddress||'').split(',')[0].trim();
+  const me=userOf(req);const b=M==='POST'?await readBody(req):{};
+  // --- account endpoints
+  if(P==='/api/me'){json(res,{user:pub(me),setup:mem.user.size===0,adminEmailHint:mem.user.size===0&&!!ADMIN_EMAIL});return}
+  if(P==='/api/setup'&&M==='POST'){
+    if(mem.user.size>0){json(res,{error:'Setup is already done. Sign in instead.'});return}
+    const email=String(b.email||'').toLowerCase().trim();
+    if(ADMIN_EMAIL&&email!==ADMIN_EMAIL){json(res,{error:'Only the administrator email set on the server can do first-time setup.'});return}
+    if(!/^\S+@\S+\.\S+$/.test(email)||!validPw(b.password)){json(res,{error:'Enter a valid email and a password of at least 8 characters.'});return}
+    const nu={id:1,email,name:String(b.name||'Admin').trim().slice(0,20)||'Admin',age:Math.round(+b.age||0),hash:hashPw(b.password),isAdmin:true,created:Date.now()};
+    mem.user.set(1,nu);save('user',1);newSession(res,req,nu);json(res,{user:pub(nu)});return}
+  if(P==='/api/login'&&M==='POST'){
+    if(tooMany(ip)){json(res,{error:'Too many attempts. Wait 15 minutes and try again.'});return}
+    const x=findEmail(b.email);
+    if(!x||x.disabled||!checkPw(b.password,x.hash)){noteFail(ip);json(res,{error:'Email or password is incorrect.'});return}
+    newSession(res,req,x);json(res,{user:pub(x)});return}
+  if(P==='/api/logout'&&M==='POST'){const t=cookieOf(req);if(t){mem.session.delete(t);backend.del('session',t)}res.setHeader('Set-Cookie','sid=; Path=/; Max-Age=0');json(res,{ok:true});return}
+  if(!me){json(res,{error:'Please sign in.',auth:false},401);return}
+  if(P==='/api/password'&&M==='POST'){
+    if(!me.mustChange&&!checkPw(b.old,me.hash)){json(res,{error:'Your current password is incorrect.'});return}
+    if(!validPw(b.password)){json(res,{error:'New password must be at least 8 characters.'});return}
+    me.hash=hashPw(b.password);me.mustChange=false;save('user',me.id);json(res,{user:pub(me)});return}
+  if(P==='/api/profile'&&M==='POST'){const nm=String(b.name||'').trim().slice(0,20);if(nm)me.name=nm;const a=Math.round(+b.age||0);if(a===0||(a>=5&&a<=99))me.age=a;save('user',me.id);json(res,{user:pub(me)});return}
+  // --- admin: users
+  if(P==='/api/users'&&M==='GET'){if(!me.isAdmin){json(res,{error:'Admins only.'},403);return}
+    json(res,{users:[...mem.user.values()].filter(x=>!x.disabled).map(pub)});return}
+  if(P==='/api/users'&&M==='POST'){if(!me.isAdmin){json(res,{error:'Admins only.'},403);return}
+    const email=String(b.email||'').toLowerCase().trim();
+    if(!/^\S+@\S+\.\S+$/.test(email)){json(res,{error:'Enter a valid email.'});return}
+    if(findEmail(email)){json(res,{error:'That email already has an account.'});return}
+    if(!validPw(b.password)){json(res,{error:'Temporary password must be at least 8 characters.'});return}
+    const id=nextId(mem.user);const nu={id,email,name:String(b.name||'').trim().slice(0,20)||email.split('@')[0],age:Math.round(+b.age||0),hash:hashPw(b.password),isAdmin:!!b.isAdmin,mustChange:true,created:Date.now()};
+    mem.user.set(id,nu);save('user',id);json(res,{user:pub(nu)});return}
+  let m=/^\/api\/users\/(\d+)\/(reset|remove)$/.exec(P);
+  if(m&&M==='POST'){if(!me.isAdmin){json(res,{error:'Admins only.'},403);return}
+    const x=mem.user.get(+m[1]);if(!x){json(res,{error:'No such user.'});return}
+    if(m[2]==='reset'){if(!validPw(b.password)){json(res,{error:'Temporary password must be at least 8 characters.'});return}x.hash=hashPw(b.password);x.mustChange=true;}
+    else{if(x.id===me.id){json(res,{error:'You cannot remove yourself.'});return}x.disabled=true;}
+    for(const[t,s]of mem.session)if(s.uid===x.id){mem.session.delete(t);backend.del('session',t)}
+    save('user',x.id);json(res,{ok:true});return}
+  // --- games
+  if(P==='/api/games'&&M==='GET'){const list=[...mem.game.values()].filter(g=>me.isAdmin||pidIn(g,me)>=0).sort((a,b)=>b.created-a.created).map(g=>gameCard(g,me));
+    json(res,{games:list,paces:PACES});return}
+  if(P==='/api/games'&&M==='POST'){if(!me.isAdmin){json(res,{error:'Only an admin can create games.'},403);return}
+    const uids=[...new Set((Array.isArray(b.uids)?b.uids:[]).map(Number))].filter(id=>mem.user.has(id)).slice(0,10);
+    if(uids.length<1){json(res,{error:'Pick at least one player.'});return}
+    const pace=PACES[b.pace]?b.pace:'standard';const players=uids.map(id=>{const x=mem.user.get(id);return{uid:id,name:x.name,age:x.age||0}});
+    const ts=b.timescale==='month'?'month':'year';const r=Math.round(+b.rounds||0);
+    G.newGame(players.map(p=>p.name),players.map(p=>p.age),r>0?r:0,0,[],ts);
+    const id=nextId(mem.game);const g={id,name:String(b.name||'').trim().slice(0,40)||('Game '+id),status:'active',created:Date.now(),createdBy:me.id,players,
+      cfg:{pace,turnH:PACES[pace].turnH,phaseH:PACES[pace].phaseH},S:G.dumpS(),ready:{},deadline:0};
+    mem.game.set(id,g);withGame(g,()=>{});json(res,{game:gameCard(g,me)});return}
+  m=/^\/api\/games\/(\d+)\/(state|act|ready|advance|delete)$/.exec(P);
+  if(m){const g=mem.game.get(+m[1]);const pid=g?pidIn(g,me):-1;
+    if(!g||(pid<0&&!me.isAdmin)){json(res,{error:'Game not found.'},404);return}
+    const op=m[2];
+    if(op==='state'){if(pid<0){json(res,{error:'You are not a player in this game.'});return}
+      (seen[g.id]=seen[g.id]||{})[pid]=Date.now();const now=Date.now();
+      const online=g.players.map((_,i)=>now-((seen[g.id]||{})[i]||0)<20000);
+      send(res,200,'application/json','{"pid":'+pid+',"admin":'+!!me.isAdmin+',"name":'+JSON.stringify(g.name)+',"status":"'+g.status+'","deadline":'+(g.deadline||0)+
+        ',"ready":'+JSON.stringify(g.ready||{})+',"online":'+JSON.stringify(online)+',"pace":'+JSON.stringify(g.cfg)+',"S":'+g.S+'}');return}
+    if(M!=='POST'){json(res,{error:'Bad request'},400);return}
+    if(op==='delete'){if(!me.isAdmin){json(res,{error:'Admins only.'},403);return}mem.game.delete(g.id);backend.del('game',g.id);json(res,{ok:true});return}
+    if(op==='advance'){if(!me.isAdmin){json(res,{error:'Admins only.'},403);return}if(g.status==='active')autoStep(g);json(res,{game:gameCard(g,me)});return}
+    if(g.status!=='active'||pid<0){json(res,{ok:false});return}
+    if(op==='ready'){g.ready=g.ready||{};g.ready[pid]=true;save('game',g.id);
+      if(g.sum.screen!=='act'&&g.players.every((_,i)=>g.ready[i]))autoStep(g);json(res,{ok:true});return}
+    if(op==='act'){const fn=String(b.fn||'');if(!G.ACT[fn]||BLOCKED[fn]){json(res,{ok:false});return}
+      let apid=pid;if(HOSTONLY[fn]){if(!me.isAdmin){json(res,{ok:false});return}apid=0}
+      withGame(g,()=>G.ACT[fn](apid,...(Array.isArray(b.args)?b.args.slice(0,8):[])));json(res,{ok:true});return}
+  }
+  json(res,{error:'Not found'},404);
+}catch(e){console.error('request error',e);try{json(res,{error:'Server error'},500)}catch(_){}}});
+async function boot(){await initStore();
+  for(const g of mem.game.values())if(g.status==='active'&&g.deadline&&g.deadline<Date.now())g.deadline=Date.now()+H*g.cfg.phaseH/2;// woke up late: give a grace window
+  server.listen(PORT,'0.0.0.0',()=>console.log('\n  EMPIRE server running on port '+PORT+' — storage: '+backend.name+'\n'));}
+if(require.main===module)boot();else module.exports={boot,server,mem,G,tick};
