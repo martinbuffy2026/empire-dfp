@@ -42,8 +42,8 @@ function advBotTurn(p){if(!advOn())return;advInit();const d=botDiff(p);const rnd
       else if(f.contracts<cap*.85&&p.actions>0&&(d!=='easy'||rnd()<.5))ACT.fpSales(p.id,bi);
       if(d==='hard'&&p.actions>0){const k=Object.keys(FP_DIV).find(k=>!f.div[k]&&p.cash>FP_DIV[k].cost*3&&f.techs>=FP_DIV[k].techs);if(k)ACT.fpDiv(p.id,bi,k)}}
   });
-  if(d==='hard'){if(!p.holdco&&p.cash>150*K)ACT.advHoldco(p.id);const spare=p.cash-botReserve(p)*1.5;if(spare>100*K){ACT.advBuy(p.id,'index',Math.floor(spare*.3/S.mk.index.px));ACT.advBond(p.id,'gov',Math.round(spare*.2/10000)*10000)}}
-  else if(d==='normal'){const spare=p.cash-botReserve(p)*2;if(spare>150*K)ACT.advBuy(p.id,'index',Math.floor(spare*.2/S.mk.index.px))}
+  const full=p.bizzes.length>=botMaxBiz(p)&&p.bizzes.every(b=>b.level>=3);if(d==='hard'){if(!p.holdco&&p.cash>150*K)ACT.advHoldco(p.id);const spare=p.cash-botReserve(p)*2;if(full&&spare>250*K){ACT.advBuy(p.id,'index',Math.floor(spare*.3/S.mk.index.px));ACT.advBond(p.id,'gov',Math.round(spare*.2/10000)*10000)}}
+  else if(d==='normal'){const spare=p.cash-botReserve(p)*2.5;if(full&&spare>300*K)ACT.advBuy(p.id,'index',Math.floor(spare*.2/S.mk.index.px))}
 }
 function botPass(){if(!S)return false;let ch=false;
   if(S.screen==='election')P().forEach(p=>{if(p.bot&&!inPrison(p)&&S.votes[p.id]==null){botVote(p);ch=true}});

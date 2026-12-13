@@ -14,10 +14,10 @@ if(location.protocol!=='file:'){(function(){
     async setup(){const r=await call('/api/setup',{email:val('em'),name:val('nm'),age:+val('ag')||0,password:val('pw')});if(r.error){A.msg=r.error;render();return}A.user=r.user;A.msg='';await acct.loadGames();},
     async logout(){await call('/api/logout',{});A.user=null;A.gid=null;S=null;render();},
     async changePw(){const r=await call('/api/password',{old:val('opw'),password:val('npw')});A.msg=r.error||t('Password updated.');if(r.user)A.user=r.user;render();},
-    async profile(){const r=await call('/api/profile',{name:val('pn'),age:+val('pa')||0,notify:!!document.getElementById('pnt')?.checked});A.msg=r.error||t('Profile saved.');if(r.user)A.user=r.user;render();},
-    async loadGames(){const r=await call('/api/games');if(!r.error){A.games=r.games;A.clocks=r.clocks}if(A.user&&A.user.isAdmin&&!A.users){const u=await call('/api/users');if(u.users)A.users=u.users}VIEW='home';render();},
+    async profile(){const r=await call('/api/profile',{name:val('pn'),age:+val('pa')||0,phone:val('pph'),notify:!!document.getElementById('pnt')?.checked});A.msg=r.error||t('Profile saved.');if(r.user)A.user=r.user;render();},
+    async loadGames(){const r=await call('/api/games');if(!r.error){A.games=r.games;A.clocks=r.clocks;A.lessons=r.lessons}if(A.user&&A.user.isAdmin&&!A.users){const u=await call('/api/users');if(u.users)A.users=u.users}VIEW='home';render();},
     async loadUsers(){const u=await call('/api/users');if(u.users)A.users=u.users;render();},
-    tab(x){A.tab=x;A.msg='';render();},
+    tab(x){A.tab=x;A.msg='';A.rep=null;if(x==='league')acct.league();else render();},
     async addUser(){const r=await call('/api/users',{email:val('ue'),name:val('un'),age:+val('ua')||0,password:val('up'),isAdmin:document.getElementById('uadm').checked});
       A.msg=r.error||tf('Account created for {0}. Give them the temporary password — they will set their own on first sign-in.',r.user.email);if(!r.error)await acct.loadUsers();else render();},
     async reset(id,name){const p=prompt(tf('New temporary password for {0} (8+ characters):',name));if(!p)return;const r=await call('/api/users/'+id+'/reset',{password:p});A.msg=r.error||t('Password reset. They will choose a new one when they sign in.');render();},
@@ -32,11 +32,17 @@ if(location.protocol!=='file:'){(function(){
       if(r.error){A.msg=r.error;render();return}A.pick={};A.tab='games';A.msg=t('Game created and started.');await acct.loadGames();},
     async advance(id){await call('/api/games/'+id+'/advance',{});await acct.loadGames();},
     async del(id,name){if(!confirm(tf('Delete the game "{0}"? This cannot be undone.',name)))return;await call('/api/games/'+id+'/delete',{});await acct.loadGames();},
-    open(id){A.chatOpen=false;A.gid=id;last='';_adv=false;_debrief=false;_balance=false;_standings=false;poll();},
+    open(id){A.chatOpen=false;A.rep=null;_charts=false;_offers=false;A.gid=id;last='';_adv=false;_debrief=false;_balance=false;_standings=false;poll();},
     back(){A.gid=null;S=null;_adv=false;VIEW='home';acct.loadGames();},
     chat(o){A.chatOpen=o;if(o)try{localStorage.setItem('empire_chat_'+A.gid,String((A.meta&&A.meta.chat||[]).length?A.meta.chat[A.meta.chat.length-1].t:0))}catch(e){}render();},
     async send(){const v=(window._chatDraft||'').trim();if(!v||!A.gid)return;window._chatDraft='';await call('/api/games/'+A.gid+'/chat',{text:v});last='';poll();},
     async install(){if(window._bip){window._bip.prompt();window._bip=null;render()}},
+    async lesson(k){const r=await call('/api/lessons',{key:k});if(r.error){A.msg=r.error;render();return}A.tab='games';await acct.loadGames();acct.open(r.game.id)},
+    async league(){const r=await call('/api/league');A.leagueRows=r.league||[];render()},
+    async pause(id){await call('/api/games/'+id+'/pause',{});await acct.loadGames()},
+    async report(id){const r=await call('/api/games/'+id+'/report');if(r.error){A.msg=r.error;render();return}A.rep=r;render()},
+    async addPlayer(id){const uid=+val('ap'+id);if(!uid)return;const r=await call('/api/games/'+id+'/addplayer',{uid});A.msg=r.error||t('Player added with a catch-up starting package.');await acct.loadGames()},
+    async addMate(id){const uid=+val('am'+id),pid=+val('amp'+id);if(!uid)return;const r=await call('/api/games/'+id+'/addmate',{uid,pid});A.msg=r.error||t('Teammate added. They now share that empire.');await acct.loadGames()},
     async ready(){if(!A.gid)return;await call('/api/games/'+A.gid+'/ready',{});poll();},
   };
   dispatch=function(fn,...args){if(fn==='restart'){acct.back();return}if(!A.gid)return;call('/api/games/'+A.gid+'/act',{fn,args}).then(poll);};
@@ -53,10 +59,14 @@ if(location.protocol!=='file:'){(function(){
   function gameRow(g){const done=g.status==='done';const you=g.you>=0;
     const st=done?t('Finished'):g.yourTurn?`<b style="color:var(--gold)">${t("Your turn!")}</b>`:g.needsReady?`<b style="color:var(--gold)">${t("Your input needed")}</b>`:g.actorName?tf("Waiting on {0}",esc(g.actorName)):(g.pendingNames&&g.pendingNames.length)?tf("Waiting on {0}",esc(g.pendingNames.join(', '))):t("In progress");
     return `<div class="card" style="text-align:left"><div class="row"><span class="l"><b>${esc(g.name)}</b></span><span class="v muted small">${g.year?`${t(g.timescale==='month'?'Month':'Year')} ${g.year} ${t("of")} ${g.rounds}`:''}</span></div>
-      <div class="small muted">${esc(g.players.join(', '))}</div><div class="small muted">${g.mode==='advanced'?t('Advanced'):t('Basic')}${g.clock?' · '+esc(t(g.clock)):''}</div>
+      <div class="small muted">${esc(g.players.join(', '))}</div><div class="small muted">${g.mode==='advanced'?t('Advanced'):t('Basic')}${g.clock?' · '+esc(t(g.clock)):''}${g.paused?' · <b>⏸ '+t('Paused')+'</b>':''}${g.missed?' · '+tf('{0} missed turn(s)',g.missed):''}</div>
+      ${g.lesson?`<div class="small">🎯 ${esc(t(g.lesson.goal))}${g.lesson.result?` — <b>${g.lesson.result.passed?t('Passed ✓'):t('Not passed — try again')}</b>`:''}</div>`:''}
       ${(g.board||[]).length?`<div class="small" style="margin:4px 0">${g.board.slice(0,3).map((r,i)=>`${['🥇','🥈','🥉'][i]} ${esc(r.name)} ${fmt(r.nw)}`).join(' &nbsp; ')}</div>`:''}
       <div class="row"><span class="l">${st}${g.chatN?` <span class="small muted">· 💬 ${g.chatN}</span>`:''}</span><span class="v small muted">${!done&&g.deadline?t('auto-continues in')+' '+left(g.deadline):''}</span></div>
       ${you?`<button class="btn primary" style="${btnS}" onclick="acct.open(${g.id})">${done?t("See results"):t("Open game")}</button>`:''}
+      ${A.user.isAdmin&&!g.lesson?`<div class="grid2" style="margin-top:6px"><button class="btn quiet" style="${btnS}" onclick="acct.report(${g.id})">📊 ${t("Report")}</button>${done?'':`<button class="btn quiet" style="${btnS}" onclick="acct.pause(${g.id})">${g.paused?'▶ '+t('Resume'):'⏸ '+t('Pause')}</button>`}</div>
+        ${done?'':`<div class="row small"><span class="l">${advSel('ap'+g.id,'',[['',t('Add a late joiner…')],...(A.users||[]).filter(u=>!g.players.some(n=>n===u.name)).map(u=>[u.id,u.name])],'')}</span><span class="v"><button class="pill o" onclick="acct.addPlayer(${g.id})">${t("Add")}</button></span></div>
+        <div class="row small"><span class="l">${advSel('am'+g.id,'',[['',t('Add a teammate…')],...(A.users||[]).map(u=>[u.id,u.name])],'')} ${t("to")} ${advSel('amp'+g.id,0,g.players.map((n,i)=>[i,n]).filter(x=>!/^🤖/.test(x[1])),'')}</span><span class="v"><button class="pill o" onclick="acct.addMate(${g.id})">${t("Add")}</button></span></div>`}`:''}
       ${A.user.isAdmin&&!done?`<div class="grid2" style="margin-top:6px"><button class="btn quiet" style="${btnS}" onclick="acct.advance(${g.id})">${t("Advance now")}</button><button class="btn quiet" style="${btnS}" onclick="acct.del(${g.id},'${esc(g.name).replace(/'/g,'')}')">${t("Delete")}</button></div>`
         :A.user.isAdmin?`<button class="btn quiet" style="${btnS};margin-top:6px" onclick="acct.del(${g.id},'${esc(g.name).replace(/'/g,'')}')">${t("Delete")}</button>`:''}</div>`}
   function adminCreate(){const us=A.users||[];const sug=suggestedRounds(us.filter(u=>A.pick[u.id]).map(u=>u.age||0));
@@ -84,7 +94,7 @@ if(location.protocol!=='file:'){(function(){
       <label class="row" style="cursor:pointer"><span class="l"><input id="uadm" type="checkbox" style="width:auto;margin:0 8px 0 0">${t("Admin (can create games and manage accounts)")}</span></label>
       <button class="btn primary" onclick="acct.addUser()">${t("Create account")}</button></div>`}
   function profileCard(){const u=A.user;const c=u.career;return `${c?`<div class="card" style="text-align:left"><h3>${t("Career")}</h3><div class="row"><span class="l">${t("Games finished")}</span><span class="v">${c.games}</span></div><div class="row"><span class="l">${t("Wins")}</span><span class="v">${c.wins}</span></div><div class="row"><span class="l">${t("Best net worth")}</span><span class="v">${fmt(c.best)}</span></div><div class="row"><span class="l">${t("Badges earned")}</span><span class="v">${Object.keys(c.badges||{}).length} / ${Object.keys(D_ACH).length}</span></div></div>`:''}<div class="card" style="text-align:left"><h3>${t("My profile")}</h3>
-      <label class="small">${t("Name shown in games")}</label><input id="pn" maxlength="20" value="${esc(u.name)}"><label class="small">${t("Age")}</label><input id="pa" type="number" min="5" max="99" value="${u.age||''}">
+      <label class="small">${t("Name shown in games")}</label><input id="pn" maxlength="20" value="${esc(u.name)}"><label class="small">${t("Age")}</label><input id="pa" type="number" min="5" max="99" value="${u.age||''}"><label class="small">${t("Mobile number for turn texts (optional)")}</label><input id="pph" type="tel" value="${esc(u.phone||'')}" placeholder="403-555-0123">
       <label class="row" style="cursor:pointer"><span class="l"><input id="pnt" type="checkbox" style="width:auto;margin:0 8px 0 0" ${u.notify!==false?'checked':''}>${t("Email me when it is my turn")}</span></label><button class="btn quiet" onclick="acct.profile()">${t("Save profile")}</button></div>
     <div class="card" style="text-align:left"><h3>${t("Change password")}</h3>${u.mustChange?'':`<label class="small">${t("Current password")}</label><input id="opw" type="password" autocomplete="current-password">`}
       <label class="small">${t("New password (8+ characters)")}</label><input id="npw" type="password" autocomplete="new-password"><button class="btn quiet" onclick="acct.changePw()">${t("Update password")}</button></div>
@@ -100,16 +110,22 @@ if(location.protocol!=='file:'){(function(){
       <button class="btn ghost" onclick="_tut=0;VIEW='tutorial';render()">${t("How to play — tutorial")}</button><p class="small muted" style="opacity:.5">${VERSION}</p></div>`);return}
     if(A.user.mustChange){el(`<div class="hand"><h1>${t("Welcome")}, ${esc(A.user.name)}</h1><p class="muted">${t("Choose your own password to finish setting up your account.")}</p>${msg()}
       <div class="card" style="text-align:left"><label class="small">${t("New password (8+ characters)")}</label><input id="npw" type="password" autocomplete="new-password"></div><button class="btn primary" onclick="acct.changePw()">${t("Save password")}</button></div>`);return}
-    const adm=A.user.isAdmin;const tabs=[['games',t('My games')],...(adm?[['new',t('New game')],['team',t('Team')]]:[]),['me',t('Profile')]];
+    const adm=A.user.isAdmin;const tabs=[['games',t('Games')],['learn',t('Practice')],['league',t('League')],...(adm?[['new',t('New')],['team',t('Team')]]:[]),['me',t('Profile')]];
     const mine=A.games.filter(g=>g.you>=0&&g.status==='active'),others=A.games.filter(g=>!(g.you>=0&&g.status==='active'));
     el(`<div class="hand"><h1>EMPIRE</h1><p class="muted">${tf("Signed in as {0}",esc(A.user.name))}</p>
-      <div class="grid2" style="grid-template-columns:repeat(${tabs.length},1fr);margin:6px 0 14px">${tabs.map(([k,l])=>`<button class="btn ${A.tab===k?'':'quiet'}" style="${btnS}" onclick="acct.tab('${k}')">${l}</button>`).join('')}</div>${msg()}
-      ${A.tab==='games'?(A.games.length?mine.map(gameRow).join('')+(others.length?`<h3 style="text-align:left">${adm?t('Other and finished games'):t('Finished games')}</h3>`+others.map(gameRow).join(''):'')
+      <div class="grid2" style="grid-template-columns:repeat(${Math.min(4,tabs.length)},1fr);margin:6px 0 14px">${tabs.map(([k,l])=>`<button class="btn ${A.tab===k?'':'quiet'}" style="${btnS}" onclick="acct.tab('${k}')">${l}</button>`).join('')}</div>${msg()}
+      ${A.rep?reportView():A.tab==='learn'?`<div class="card" style="text-align:left"><h3>${t("Practice lessons")}</h3><p class="small muted">${t("Short solo challenges in Advanced mode. They move on as soon as you are ready and don't count toward the league.")}</p>${Object.entries(A.lessons||{}).map(([k,l])=>opt(t(l.name),t(l.goal),'',`acct.lesson('${k}')`,false)).join('')}</div>`
+      :A.tab==='league'?`<div class="card" style="text-align:left"><h3>${t("League table")}</h3><p class="small muted">${t("Points from finished games: 10 for 1st, 6, 4, 2, 1.")}</p>${(A.leagueRows||[]).map((r,i)=>`<div class="row"><span class="l">${i+1}. ${esc(r.name)}<small>${tf('{0} games · {1} wins',r.games,r.wins)}</small></span><span class="v"><b>${r.points}</b></span></div>`).join('')||`<p class="small muted">${t("No finished games yet.")}</p>`}</div>`
+      :A.tab==='games'?(A.games.length?mine.map(gameRow).join('')+(others.length?`<h3 style="text-align:left">${adm?t('Other and finished games'):t('Finished games')}</h3>`+others.map(gameRow).join(''):'')
         :`<div class="status">${adm?t("No games yet. Add your team under Team, then start one under New game."):t("You're not in any games yet. Your manager will add you.")}</div>`)
       :A.tab==='new'?(setTimeout(()=>acct.est(),0),adminCreate()):A.tab==='team'?adminUsers():profileCard()}
       ${window._bip?`<button class="btn quiet" onclick="acct.install()">📲 ${t("Install EMPIRE on this device")}</button>`:(/iphone|ipad/i.test(navigator.userAgent)&&!navigator.standalone?`<p class="small muted">📲 ${t("On iPhone: tap Share, then Add to Home Screen to install EMPIRE as an app.")}</p>`:'')}
       <button class="btn ghost" onclick="_tut=0;VIEW='tutorial';render()">${t("How to play — tutorial")}</button><p class="small muted" style="opacity:.5">${VERSION}</p></div>`)};
   lobby=function(){VIEW='home';home()};
+  function reportView(){const r=A.rep;const ago=ms=>!ms?t('not seen'):Date.now()-ms<6e4?t('online'):Math.round((Date.now()-ms)/36e5)+' h ago';
+    return `<div class="card" style="text-align:left"><h3>📊 ${esc(r.name)}</h3>${r.rows.map(x=>`<div style="border-bottom:1px solid #ccc;padding:6px 0"><div class="row"><span class="l"><b>${esc(x.name)}</b>${x.bot?' 🤖':''}<small>${t('net worth')} ${fmt(x.nw)} · ${t('cash')} ${fmt(x.cash)} · ${t('debt')} ${fmt(x.debt)} · ${x.biz} ${t('business(es)')}${x.credit?' · '+t('credit')+' '+x.credit:''}</small>
+      <small>${t('quiz')} ${x.quiz} · ${t('missed turns')} ${x.missed}${x.autopilot?' · '+t('autopilot on'):''} · ${x.ach} ${t('badges')} · ${x.bot?'':ago(x.lastSeen)}</small></span></div>${x.hist.length>1?svgLine([x.hist],[t('net worth')],380,70):''}</div>`).join('')}</div>
+      <button class="btn quiet" onclick="_A.rep=null;render()">${t("Back")}</button>`}
   function chatScreen(){const ch=A.chat||[];el(`${topbar(t('Table chat'))}<div class="card" id="chatbox" style="text-align:left;max-height:55vh;overflow:auto">${ch.length?ch.map(c=>`<div class="row small" style="display:block"><b style="color:${c.pid===NET.pid?'var(--gold)':'inherit'}">${esc(c.name)}</b> <span class="muted" style="font-size:11px">${new Date(c.t).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</span><br>${esc(c.text)}</div>`).join(''):`<p class="small muted">${t("No messages yet. Negotiate deals, trash-talk, form alliances.")}</p>`}</div>
     <textarea id="chatin" maxlength="500" rows="2" style="width:100%" oninput="window._chatDraft=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();acct.send()}">${esc(window._chatDraft||'')}</textarea>
     <button class="btn primary" onclick="acct.send()">${t("Send")}</button><button class="btn quiet" onclick="acct.chat(false)">${t("Back to the game")}</button>`);
@@ -131,6 +147,6 @@ if(location.protocol!=='file:'){(function(){
       bar=`${tf("{0} of {1} ready · continues when everyone is ready or in {2}.",n,P().length,dl)} ${me?`<b>${t("You're ready ✓")}</b>`:`<button class="btn primary" style="${btnS};display:inline-flex;width:auto;margin-left:6px" onclick="acct.ready()">${t("I'm ready")}</button>`}`;}
     const seenT=+(()=>{try{return localStorage.getItem('empire_chat_'+A.gid)}catch(e){return 0}})()||0;const unread=(A.chat||[]).filter(c=>c.t>seenT&&c.pid!==NET.pid).length;
     return `<div class="small" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><a href="#" onclick="acct.back();return false" style="color:var(--gold)">◀ ${t("My games")}</a><span class="muted">${esc(m.name)}</span><a href="#" onclick="acct.chat(true);return false" style="color:var(--gold)">💬 ${t("Chat")}${unread?` <b style="background:var(--gold);color:#111;border-radius:9px;padding:0 6px">${unread}</b>`:''}</a></div>`+_tb(ph)+
-      `<div class="small muted" style="margin:-8px 0 10px">${dots}</div>`+(bar?`<div class="status" style="text-align:left">${bar}</div>`:'');};
+      `<div class="small muted" style="margin:-8px 0 10px">${dots}</div>`+tickerHTML()+(S.lesson&&LESSONS[S.lesson]?`<div class="status" style="text-align:left">🎯 ${esc(t(LESSONS[S.lesson].goal))}${S.screen==='final'?' — <b>'+(lessonResult().passed?t('Passed ✓'):t('Not passed — try again'))+'</b>':''}</div>`:'')+(bar?`<div class="status" style="text-align:left">${bar}</div>`:'');};
   (async()=>{const r=await call('/api/me');A.user=r.user||null;A.setup=!!r.setup;if(A.user)await acct.loadGames();else render();})();
 })();}
