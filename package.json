@@ -1,0 +1,12 @@
+{
+  "name": "empire-dfp",
+  "version": "22.0.0",
+  "description": "EMPIRE — DFP Business Challenge. A multiplayer financial-literacy game.",
+  "main": "empire-server.js",
+  "scripts": {
+    "start": "node empire-server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
