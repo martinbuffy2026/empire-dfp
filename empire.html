@@ -21,7 +21,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;min-width:0}
 html,body{margin:0;background:var(--felt);color:var(--paper);font-family:"Instrument Sans",system-ui,sans-serif;font-size:16px;line-height:1.4;-webkit-text-size-adjust:100%;overflow-wrap:anywhere}
 body{min-height:100vh;background:radial-gradient(120% 60% at 50% -10%,var(--felt2),transparent 60%),var(--felt)}
-#app{max-width:520px;}@media(min-width:1000px){#app{max-width:760px}.sheet{max-width:760px}}#app{margin:0 auto;padding:calc(env(safe-area-inset-top)+16px) 16px calc(env(safe-area-inset-bottom)+28px)}
+body::before{content:'';position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:#111;z-index:70;pointer-events:none}#app{max-width:520px;}@media(min-width:1000px){#app{max-width:760px}.sheet{max-width:760px}}#app{margin:0 auto;padding:calc(env(safe-area-inset-top)+16px) 16px calc(env(safe-area-inset-bottom)+28px)}
 h1,h2,h3{font-family:"Bricolage Grotesque","Instrument Sans",sans-serif;font-weight:700;margin:0;line-height:1.08;letter-spacing:-.01em}
 h1{font-size:clamp(34px,10vw,52px)}h2{font-size:26px}h3{font-size:18px;font-weight:600}
 p{margin:.4em 0}.muted{opacity:.7}.small{font-size:13px}

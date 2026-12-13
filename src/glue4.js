@@ -234,7 +234,7 @@ const server=http.createServer(async(req,res)=>{try{
     const ts=CLOCKS[clk].ts||(b.timescale==='month'?'month':'year');const r=Math.round(+b.rounds||0);
     G.newGame(players.map(p=>p.name),players.map(p=>p.age),r>0?r:0,0,[],ts);G.getS().simul=b.simul!==false;players.forEach((pl,i)=>{if(pl.bot){const q=G.getS().players[i];q.bot=true;q.botDiff=pl.diff;q.botStyle=pl.style}});G.getS().adv=b.mode==='advanced';G.getS().help=['off','fade','always'].includes(b.help)?b.help:'fade';G.getS().scen=['recession','boom','highrates','labour','techboom'].includes(b.scen)?b.scen:'none';
     const id=nextId(mem.game);const g={id,name:String(b.name||'').trim().slice(0,40)||('Game '+id),status:'active',created:Date.now(),createdBy:me.id,players,
-      cfg:{clock:clk,clockLabel:clk==='custom'?('1 game '+ts+' every '+roundH+' real hours'):CLOCKS[clk].label,roundH,turnH:roundH*.6,phaseH:roundH*.1,early:b.early!==false,mode:b.mode==='advanced'?'advanced':'basic'},S:G.dumpS(),ready:{},deadline:0};
+      cfg:{clock:clk,clockLabel:clk==='custom'?('1 game '+ts+' every '+(roundH>=24?Math.round(roundH/24*10)/10+' days':roundH>=1?Math.round(roundH*10)/10+' hours':Math.max(1,Math.round(roundH*60))+(Math.round(roundH*60)<=1?' minute':' minutes'))+' (real time)'):CLOCKS[clk].label,roundH,turnH:roundH*.6,phaseH:roundH*.1,early:b.early!==false,mode:b.mode==='advanced'?'advanced':'basic'},S:G.dumpS(),ready:{},deadline:0};
     mem.game.set(id,g);withGame(g,()=>{});json(res,{game:gameCard(g,me)});return}
   m=/^\/api\/games\/(\d+)\/(state|act|ready|advance|delete|chat|pause|addplayer|addmate|report|note|box|flash|bid|react|backup|admin)$/.exec(P);
   if(m){const g=mem.game.get(+m[1]);const pid=g?pidIn(g,me):-1;
