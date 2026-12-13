@@ -801,7 +801,7 @@ function tline(s){
 }
 
 /* ===================== CONFIG ===================== */
-const VERSION='v39 · DFP team edition';
+const VERSION='v40 · DFP team edition';
 const K=1000,RETIRE=75,MAXBIZ=10,MAXPLAYERS=10;
 const PEER_OPTS={debug:0,config:{iceServers:[
   {urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},
@@ -1653,7 +1653,8 @@ function runIncome(){
     // Business revenue, then cost of goods sold (revenue minus margin)
     p.bizzes.forEach(b=>{
       const edge=botEdge(p);
-      const am=advRevMult(p,b);const br=(advOn()&&['fire','food','build'].includes(b.type))?Math.round(empRev(b)*revMult(b.type)*edge*am*ts):Math.round(baseRevenue(b)*edge*am*ts),cr=Math.round(custRevenue(b)*edge*am*ts);
+      const am=advRevMult(p,b);const demandFit=!advOn()?1:b.fp?Math.min(1,b.fp.contracts/Math.max(1,fpCapacity(b))):b.cons?Math.min(1,(b.cons.backlog+1)/(b.cons.crews*2+1)):b.rest?Math.min(1,(b.ops?b.ops.sat:60)/70):1;
+      const br=(advOn()&&['fire','food','build'].includes(b.type))?Math.round(empRev(b)*demandFit*revMult(b.type)*edge*am*ts):Math.round(baseRevenue(b)*edge*am*ts),cr=Math.round(custRevenue(b)*edge*am*ts);
       p.cash+=br+cr;b.yr.rev+=br+cr;
       if(br)L.push([`${BIZ[b.type].name} base revenue`,br]);
       if(cr)L.push([`${BIZ[b.type].name} customers`,cr]);
@@ -2850,7 +2851,8 @@ function advBizInit(b){
 const myTurnP=pid=>{const p=P()[pid];return(p&&S.screen==='act'&&p===actor()&&!p.turnDone&&!inPrison(p))?p:null};
 function advNews(p,txt){(p.advNews=p.advNews||[]).unshift(txt);if(p.advNews.length>12)p.advNews.pop();log(p.name+': '+txt)}
 /* ---- business operations ---- */
-function fpContractValue(b){const f=b.fp;let v=0;Object.keys(f.div).forEach(k=>{if(f.div[k]&&(typeof rCertOk!=='function'||rCertOk(f,k)))v+=FP_DIV[k].val});return v*ADV_PRICE[f.rate].m}
+function fpAdopt(f,k){if(k==='ext')return 1;f.adopt=f.adopt||{};if(f.adopt[k]==null)f.adopt[k]=1;return f.adopt[k]}
+function fpContractValue(b){const f=b.fp;let v=0;Object.keys(f.div).forEach(k=>{if(f.div[k]&&(typeof rCertOk!=='function'||rCertOk(f,k)))v+=FP_DIV[k].val*fpAdopt(f,k)});return v*ADV_PRICE[f.rate].m}
 function fpCapacity(b){const f=b.fp;const vansShort=Math.max(0,f.techs-f.vans);return Math.round((f.techs-vansShort*.5)*FP_TECH_CAP*(1+(f.capBonus||0))*(typeof rCapMult==='function'?rCapMult(f):1))}
 function advRivals(b){const out=[];P().forEach(o=>o.bizzes.forEach(x=>{if(x!==b&&x.type===b.type)out.push(x)}));return out}
 function advPull(b){const o=b.ops;return Math.max(5,o.sat)*ADV_PRICE[o.price].pull}
@@ -2970,13 +2972,13 @@ const ADV_ACT={
     p.cash-=c;p.actions--;b.ops.trained=1;b.ops.morale=Math.min(100,b.ops.morale+15);if(b.fp)b.fp.rep=Math.min(100,b.fp.rep+5);advNews(p,tf('Ran a training program at {0} ({1}).',bizName(b),fmt(c)))},
   fpSales(pid,bi){const p=turnOf(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b||!b.fp)return;const c=6*K;if(p.cash<c)return;p.cash-=c;p.actions--;const f=b.fp;
     const quotes=20+b.level*6;const win=Math.max(.05,Math.min(.75,.25+ADV_PRICE[f.rate].win/100+(f.rep-50)/250+((b.ops.staff&&b.ops.staff.est)||0)*.08));let n=0;for(let i=0;i<quotes;i++)if(Math.random()<win)n++;
-    f.contracts+=n;f.won+=n;fpAcctWin(p,b);advNews(p,tf('Sales push: sent {0} quotes, won {1} new contracts ({2}% chance per quote).',quotes,n,Math.round(win*100)))},
+    f.contracts+=n;f.won+=n;Object.keys(f.adopt||{}).forEach(k=>{f.adopt[k]=Math.min(1,f.adopt[k]+.06)});fpAcctWin(p,b);advNews(p,tf('Sales push: sent {0} quotes, won {1} new contracts ({2}% chance per quote).',quotes,n,Math.round(win*100)))},
   fpHire(pid,bi){const p=turnOf(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b||!b.fp)return;const c=8*K;if(p.cash<c)return;p.cash-=c;p.actions--;if(typeof rFp==='function'){rFp(b.fp);b.fp.techList.push({n:rName(),skill:3,wage:FP_TECH_WAGE,ramp:1});b.fp.techs=b.fp.techList.length}else b.fp.techs++;advNews(p,tf('Hired a technician for {0}.',bizName(b)))},
   fpLay(pid,bi){const p=myTurnP(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b||!b.fp||b.fp.techs<=1)return;b.fp.techs--;if(b.fp.techList)b.fp.techList.pop();b.ops.morale=Math.max(0,b.ops.morale-10);advNews(p,tf('Laid off a technician at {0}.',bizName(b)))},
   fpVan(pid,bi,buy){const p=myTurnP(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b||!b.fp)return;
     if(buy){if(p.cash<FP_VAN_BUY)return;p.cash-=FP_VAN_BUY;b.fp.vans++;b.fp.owned++;}else b.fp.vans++;},
   fpDiv(pid,bi,k){const p=turnOf(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];const D=FP_DIV[k];if(!b||!b.fp||!D||b.fp.div[k])return;if(p.cash<D.cost||b.fp.techs<D.techs)return;
-    p.cash-=D.cost;p.actions--;b.fp.div[k]=1;advNews(p,tf('{0} is now certified for {1}.',bizName(b),t(D.name)))},
+    p.cash-=D.cost;p.actions--;b.fp.div[k]=1;(b.fp.adopt=b.fp.adopt||{})[k]=.2;advNews(p,tf('{0} is now certified for {1}. About 20% of your clients add the service now; more sign on each year and with sales pushes.',bizName(b),t(D.name)))},
   fpCollect(pid,bi){const p=myTurnP(pid);if(!advOn()||!p)return;const b=p.bizzes[bi];if(!b||!b.fp||b.fp.collect)return;const c=3*K;if(p.cash<c)return;p.cash-=c;b.fp.collect=1;},
   advBuy(pid,k,n){const p=myTurnP(pid);n=Math.floor(+n);if(!advOn()||!p||!ADV_SECTORS[k]||!(n>0))return;const c=Math.round(n*S.mk[k].px);if(p.cash<c)return;p.cash-=c;p.port[k]=(p.port[k]||0)+n},
   advSell(pid,k,n){const p=myTurnP(pid);n=Math.floor(+n);if(!advOn()||!p||!ADV_SECTORS[k])return;n=Math.min(n,p.port[k]||0);if(!(n>0))return;p.cash+=Math.round(n*S.mk[k].px);p.port[k]-=n},
@@ -3213,9 +3215,10 @@ function realStartYear(p){rInit(p);const e=rEcon();const ts=TS();
   // energy & burnout
   const used=Math.max(0,(p.actStart||0)-(p.actLeft||0));p.energy=Math.max(0,Math.min(100,p.energy-used*8+25+p.bizzes.filter(b=>b.ops&&b.ops.ceo).length*10+(p.weekends?-20:0)));
   if(p.weekends)p.actions+=1;if(p.energy<25){p.actions=Math.max(0,p.actions-1);advNews(p,t('Burnout: you are exhausted and lose an action. Delegate, take a vacation or stop working weekends.'))}
-  p.actStart=p.actions;
+  p.actStart=p.actions;p.recurStart=recurCost(p);
   p.bizzes.forEach(b=>{if(!b.fp)return;const f=b.fp;rFp(f);f.broke=0;
     f.techList.forEach(x=>{if(x.ramp>0)x.ramp--});
+    Object.keys(f.adopt||{}).forEach(k=>{f.adopt[k]=Math.min(1,f.adopt[k]+.25*ts*(.6+f.rep/125))});
     // fleet aging & breakdowns
     f.vanAge+=ts;if(Math.random()<Math.min(.6,f.vanAge*.04*f.vans*ts)){f.broke=1;const c=5*K;p.cash-=c;advNews(p,tf('A van at {0} broke down: {1} repair and lost service days.',bizName(b),fmt(c)))}
     // injuries (WCB)
@@ -3431,6 +3434,9 @@ function botPass(){if(!S)return false;let ch=false;
   if(S.screen==='trade'&&S.trade){const c=S.trade.bid?S.trade.seller:S.trade.buyer;if(P()[c]&&P()[c].bot){botAnswerTrade();ch=true}}
   return ch}
 
+function recurCost(p){let c=livingCost(p);p.bizzes.forEach(b=>{c+=empWage(b);const o=b.ops||{};Object.keys(o.staff||{}).forEach(k=>c+=(o.staff[k]||0)*D_ROLES[k].wage);if(o.ceo)c+=150*K;if(b.fp){c+=(b.fp.techList||[]).reduce((s,x)=>s+x.wage,0)||b.fp.techs*FP_TECH_WAGE;c+=Math.max(0,b.fp.vans-b.fp.owned)*FP_VAN_LEASE;c+=(b.fp.branches||[]).length*FP_BRANCH_MGR}if(b.rest)c+=b.rest.cooks*38*K+b.rest.seats*1.2*K;if(b.cons)c+=b.cons.crews*40*K});
+  p.loans.forEach(l=>c+=l.bal*(l.rate||0)+l.bal/Math.max(1,l.yrs||1));if(p.loc&&p.loc.bal)c+=p.loc.bal*.08;Object.keys(p.ins||{}).forEach(k=>{if(p.ins[k]&&D_INS[k])c+=D_INS[k].cost});return c}
+
 /* ===================== NETWORK ===================== */
 let VIEW='home';let _standings=false;let _balance=false;let _debrief=false;let _tut=0;let _pollTimer=null,_lastJSON='';let S_START=null;
 function canRestart(){return !!S_START&&NET.mode==='local';}
@@ -3553,7 +3559,8 @@ let sheetEl=null;
 function sheet(title,html,noCancel){closeSheet();sheetEl=document.createElement('div');sheetEl.className='sheet-bg';sheetEl.innerHTML=`<div class="sheet"><h3>${title}</h3>${html}${noCancel?'':`<button class="btn quiet" onclick="closeSheet()" style="justify-content:center;margin-top:14px">Cancel</button>`}</div>`;sheetEl.addEventListener('click',e=>{if(e.target===sheetEl)closeSheet()});document.body.appendChild(sheetEl)}
 function closeSheet(){if(sheetEl){sheetEl.remove();sheetEl=null}}
 const optIcon=l=>{if(typeof VIS_OPT_ICONS==='undefined')return '';const plain=String(l).replace(/<[^>]*>/g,'');if(/^[^\w$(]/.test(plain))return '';const m=VIS_OPT_ICONS.find(([r])=>r.test(plain));return m?m[1]+' ':''};
-const opt=(label,sub,price,fn,dis)=>`<button class="btn" ${dis?'disabled':''} onclick="${fn}"><span>${optIcon(label)}${label}${sub?`<small>${sub}</small>`:''}</span>${price!=null&&price!==''?`<span class="price">${esc(price)}</span>`:''}</button>`;
+const optCost=fn=>{const m=/dispatch\('(\w+)'/.exec(fn||'');if(!m||typeof ACT==='undefined'||!ACT[m[1]])return '';return /actions--/.test(ACT[m[1]].toString())?'1 action':'no action'};
+const opt=(label,sub,price,fn,dis)=>`<button class="btn" ${dis?'disabled':''} onclick="${fn}"><span>${optIcon(label)}${label}${(sub||optCost(fn))?`<small>${sub||''}${optCost(fn)?`${sub?' · ':''}<b style="opacity:.85">${t(optCost(fn))}</b>`:''}</small>`:''}</span>${price!=null&&price!==''?`<span class="price">${esc(price)}</span>`:''}</button>`;
 let lastNote=0;
 function showNote(){if(!S||!S.note||S.note.seq<=lastNote)return;const n=S.note;const forMe=n.broadcast||NET.mode==='local'||n.pid===NET.pid;lastNote=n.seq;if(!forMe)return;sheet(esc(n.title),`${n.dice?`<div class="dice">${n.dice}</div>`:''}<p class="note-body">${esc(n.body)}</p><button class="btn primary" onclick="closeSheet()" style="justify-content:center">OK</button>`,true);}
 const hostOnly=(label,fn)=>isHost()?`<button class="btn primary" onclick="${fn}">${label}</button>`:`<div class="status">${NET.mode==='net'?t('Tap “I’m ready” at the top when you’re done here.'):t('Waiting for the host…')}</div>`;
@@ -4714,7 +4721,7 @@ function advOpsCard(p,b,bi){advBizInit(b);const o=b.ops;const r=advRivals(b);
     ${advRow(t('Reputation'),advBar(f.rep))}
     ${advRow(t('Receivables (unpaid invoices)'),fmt(f.ar),f.collect?t('collections push booked'):t('5% goes bad each year unless you run collections'))}
     ${advRow(t('Contract pricing'),advSel('fpr'+bi,f.rate,[['budget',t('Budget — wins more quotes')],['standard',t('Standard')],['premium',t('Premium — higher value, fewer wins')]],`dispatch('advOps',${bi},'fprate',this.value)`))}
-    ${advRow(t('Divisions'),Object.keys(FP_DIV).filter(k=>f.div[k]).map(k=>t(FP_DIV[k].name)).join(', '))}
+    ${advRow(t('Divisions'),Object.keys(FP_DIV).filter(k=>f.div[k]).map(k=>t(FP_DIV[k].name)+(k!=='ext'&&fpAdopt(f,k)<1?' ('+Math.round(fpAdopt(f,k)*100)+'% '+t('of clients')+')':'')).join(', '),t('New services phase in: clients add them over time'))}
     <div class="grid2">
       ${opt(t('Sales push'),t('Send quotes to win contracts'),'$6k',`dispatch('fpSales',${bi})`,!p.actions||p.cash<6*K)}
       ${opt(t('Hire a technician'),tf('{0}/yr wage',fmt(FP_TECH_WAGE)),'$8k',`dispatch('fpHire',${bi})`,!p.actions||p.cash<8*K)}
@@ -4723,7 +4730,7 @@ function advOpsCard(p,b,bi){advBizInit(b);const o=b.ops;const r=advRivals(b);
       ${opt(t('Collections push'),t('Collect all overdue invoices'),'$3k',`dispatch('fpCollect',${bi})`,!!f.collect||p.cash<3*K)}
       ${f.techs>1?opt(t('Lay off a technician'),t('Morale −10'),'',`dispatch('fpLay',${bi})`,false):''}
     </div>
-    ${Object.keys(FP_DIV).filter(k=>!f.div[k]).map(k=>opt(tf('Get certified: {0}',t(FP_DIV[k].name)),tf('+{0} per contract · needs {1} tech(s)',fmt(FP_DIV[k].val),FP_DIV[k].techs),fmt(FP_DIV[k].cost),`dispatch('fpDiv',${bi},'${k}')`,!p.actions||p.cash<FP_DIV[k].cost||f.techs<FP_DIV[k].techs)).join('')}</div>`})():'';
+    ${Object.keys(FP_DIV).filter(k=>!f.div[k]).map(k=>opt(tf('Get certified: {0}',t(FP_DIV[k].name)),tf('Up to +{0} per contract as clients sign on · needs {1} tech(s)',fmt(FP_DIV[k].val),FP_DIV[k].techs),fmt(FP_DIV[k].cost),`dispatch('fpDiv',${bi},'${k}')`,!p.actions||p.cash<FP_DIV[k].cost||f.techs<FP_DIV[k].techs)).join('')}</div>`})():'';
   return `<div class="card" style="text-align:left"><h3>${esc(bizName(b))} <span class="small muted">${t(LVL(b.level,b.type).name)}</span></h3>
     ${advRow(t('Customer satisfaction'),advBar(o.sat),t('Drives revenue (±20%) and market share'))}
     ${advRow(t('Staff morale'),advBar(o.morale),t('Below 35, staff start quitting'))}
@@ -4910,8 +4917,8 @@ function realEconCard(){const e=rEcon();return `<div class="card" style="text-al
   ${advRow(t('Oil (WTI)'),'US$'+e.oil,t('Moves energy revenue'))}${advRow(t('Inflation'),e.cpi+'%',t('Raises everyone\'s living costs'))}</div>`}
 
 /* ===================== v35 screens: summary, runway, industries, glossary, awards ===================== */
-function runwayCard(p){const net=(p.lines||[]).reduce((s,x)=>s+x[1],0);const perMo=Math.round(net/Math.max(1,12*TS()));const run=perMo<0?Math.floor(p.cash/-perMo):null;
-  return `<div class="card" style="text-align:left"><h3>💵 ${t('Cash outlook')}</h3>${advRow(t('Last period net'),fmt(net),t('Based on last period — new hires, branches and loans show up next period'))}${advRow(t('Per month'),fmt(perMo))}
+function runwayCard(p){const net0=(p.lines||[]).reduce((s,x)=>s+x[1],0);const extra=p.recurStart!=null?(recurCost(p)-p.recurStart)*TS():0;const net=Math.round(net0-extra);const perMo=Math.round(net/Math.max(1/12,12*TS()));const run=perMo<0?Math.floor(Math.max(0,p.cash)/-perMo):null;
+  return `<div class="card" style="text-align:left"><h3>💵 ${t('Cash outlook')}</h3>${advRow(t('Last period net'),fmt(net0))}${Math.abs(extra)>=1000?advRow(t('New costs since then'),fmt(-extra),t('Hires, branches, leases and loans you added this period')):''}${advRow(t('Forecast next period'),`<b class="${net<0?'neg':''}">${fmt(net)}</b>`,t('Last period, adjusted for the costs you just added'))}${advRow(t('Per month'),fmt(perMo))}
    ${advRow(t('Cash runway'),run==null?t('Cash-positive'):run+' '+t('months'),run!=null&&run<6?t('Under 6 months — cut costs or raise revenue before you expand.'):t('Before any hire or purchase, check it keeps you cash-positive.'))}</div>`}
 function fireSummary(p,b,bi){const f=b.fp;const cap=fpCapacity(b);const pct=Math.round(f.contracts/Math.max(1,cap)*100);const m=fpMargin(b);
   return `<div class="card" style="text-align:left;border-left:4px solid var(--gold)"><h3>🔥 ${esc(bizName(b))} ${t('at a glance')}</h3>
