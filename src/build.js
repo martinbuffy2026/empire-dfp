@@ -13,11 +13,13 @@ let CLIENT=html
           "const isHost=()=>NET.mode==='net'?NET.pid===NET.host:(NET.pid===0||NET.mode==='local');")
  .replace('onclick="S=null;S_START=null;VIEW=',
           'onclick="if(NET.mode===\'net\'){dispatch(\'restart\');return;}S=null;S_START=null;VIEW=');
+CLIENT=CLIENT.replace('</head>','<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="EMPIRE"></head>');
+const ICONS={'192':fs.readFileSync(__dirname+'/icons/icon-192.png').toString('base64'),'512':fs.readFileSync(__dirname+'/icons/icon-512.png').toString('base64')};
 const OVERLAY=fs.readFileSync(''+__dirname+'/overlay4.js','utf8');
 CLIENT=CLIENT.replace('snapshotEN();applyLang();render();',OVERLAY+'\nsnapshotEN();applyLang();render();');
 const GLUE=fs.readFileSync(''+__dirname+'/glue4.js','utf8');
 const out="#!/usr/bin/env node\n/* EMPIRE — hosted multiplayer server. Run: node empire-server.js */\n"+
  "const http=require('http'),vm=require('vm');\nconst PORT=Number(process.env.PORT)||8080;\n"+
- "const ENGINE="+JSON.stringify(ENGINE)+";\nconst CLIENT_HTML="+JSON.stringify(CLIENT)+";\n"+GLUE;
+ "const ICONS="+JSON.stringify(ICONS)+";\n"+"const ENGINE="+JSON.stringify(ENGINE)+";\nconst CLIENT_HTML="+JSON.stringify(CLIENT)+";\n"+GLUE;
 fs.writeFileSync(__dirname+'/../empire-server.js',out);
 console.log('built: engine',ENGINE.length,'client',CLIENT.length,'server',out.length);

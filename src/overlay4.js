@@ -32,16 +32,19 @@ if(location.protocol!=='file:'){(function(){
       if(r.error){A.msg=r.error;render();return}A.pick={};A.tab='games';A.msg=t('Game created and started.');await acct.loadGames();},
     async advance(id){await call('/api/games/'+id+'/advance',{});await acct.loadGames();},
     async del(id,name){if(!confirm(tf('Delete the game "{0}"? This cannot be undone.',name)))return;await call('/api/games/'+id+'/delete',{});await acct.loadGames();},
-    open(id){A.gid=id;last='';_adv=false;_debrief=false;_balance=false;_standings=false;poll();},
+    open(id){A.chatOpen=false;A.gid=id;last='';_adv=false;_debrief=false;_balance=false;_standings=false;poll();},
     back(){A.gid=null;S=null;_adv=false;VIEW='home';acct.loadGames();},
+    chat(o){A.chatOpen=o;if(o)try{localStorage.setItem('empire_chat_'+A.gid,String((A.meta&&A.meta.chat||[]).length?A.meta.chat[A.meta.chat.length-1].t:0))}catch(e){}render();},
+    async send(){const v=(window._chatDraft||'').trim();if(!v||!A.gid)return;window._chatDraft='';await call('/api/games/'+A.gid+'/chat',{text:v});last='';poll();},
+    async install(){if(window._bip){window._bip.prompt();window._bip=null;render()}},
     async ready(){if(!A.gid)return;await call('/api/games/'+A.gid+'/ready',{});poll();},
   };
   dispatch=function(fn,...args){if(fn==='restart'){acct.back();return}if(!A.gid)return;call('/api/games/'+A.gid+'/act',{fn,args}).then(poll);};
   let last='';
   async function poll(){if(!A.gid)return;const id=A.gid;const r=await call('/api/games/'+id+'/state');if(A.gid!==id)return;
     if(r.error){A.msg=r.error;A.gid=null;S=null;VIEW='home';render();return}
-    NET.pid=r.pid;NET.host=r.admin?r.pid:-1;NET.online=r.online||[];A.meta=r;
-    const sig=JSON.stringify([r.S,r.ready,r.deadline,r.online,r.status]);if(sig===last)return;last=sig;
+    NET.pid=r.pid;NET.host=r.admin?r.pid:-1;NET.online=r.online||[];A.meta=r;A.chat=r.chat||[];
+    const sig=JSON.stringify([r.S,r.ready,r.deadline,r.online,r.status,A.chatOpen?r.chat:(r.chat||[]).length]);if(sig===last)return;last=sig;
     S=r.S;VIEW='game';if(!document.querySelector('.sheet-bg'))render();}
   setInterval(()=>{if(A.gid&&!document.hidden)poll()},3000);
   setInterval(()=>{if(!A.gid&&A.user&&VIEW==='home'&&!document.hidden&&!document.activeElement?.matches('input,select'))acct.loadGames()},60000);
@@ -51,7 +54,8 @@ if(location.protocol!=='file:'){(function(){
     const st=done?t('Finished'):g.yourTurn?`<b style="color:var(--gold)">${t("Your turn!")}</b>`:g.needsReady?`<b style="color:var(--gold)">${t("Your input needed")}</b>`:g.actorName?tf("Waiting on {0}",esc(g.actorName)):(g.pendingNames&&g.pendingNames.length)?tf("Waiting on {0}",esc(g.pendingNames.join(', '))):t("In progress");
     return `<div class="card" style="text-align:left"><div class="row"><span class="l"><b>${esc(g.name)}</b></span><span class="v muted small">${g.year?`${t(g.timescale==='month'?'Month':'Year')} ${g.year} ${t("of")} ${g.rounds}`:''}</span></div>
       <div class="small muted">${esc(g.players.join(', '))}</div><div class="small muted">${g.mode==='advanced'?t('Advanced'):t('Basic')}${g.clock?' · '+esc(t(g.clock)):''}</div>
-      <div class="row"><span class="l">${st}</span><span class="v small muted">${!done&&g.deadline?t('auto-continues in')+' '+left(g.deadline):''}</span></div>
+      ${(g.board||[]).length?`<div class="small" style="margin:4px 0">${g.board.slice(0,3).map((r,i)=>`${['🥇','🥈','🥉'][i]} ${esc(r.name)} ${fmt(r.nw)}`).join(' &nbsp; ')}</div>`:''}
+      <div class="row"><span class="l">${st}${g.chatN?` <span class="small muted">· 💬 ${g.chatN}</span>`:''}</span><span class="v small muted">${!done&&g.deadline?t('auto-continues in')+' '+left(g.deadline):''}</span></div>
       ${you?`<button class="btn primary" style="${btnS}" onclick="acct.open(${g.id})">${done?t("See results"):t("Open game")}</button>`:''}
       ${A.user.isAdmin&&!done?`<div class="grid2" style="margin-top:6px"><button class="btn quiet" style="${btnS}" onclick="acct.advance(${g.id})">${t("Advance now")}</button><button class="btn quiet" style="${btnS}" onclick="acct.del(${g.id},'${esc(g.name).replace(/'/g,'')}')">${t("Delete")}</button></div>`
         :A.user.isAdmin?`<button class="btn quiet" style="${btnS};margin-top:6px" onclick="acct.del(${g.id},'${esc(g.name).replace(/'/g,'')}')">${t("Delete")}</button>`:''}</div>`}
@@ -100,8 +104,18 @@ if(location.protocol!=='file:'){(function(){
       ${A.tab==='games'?(A.games.length?mine.map(gameRow).join('')+(others.length?`<h3 style="text-align:left">${adm?t('Other and finished games'):t('Finished games')}</h3>`+others.map(gameRow).join(''):'')
         :`<div class="status">${adm?t("No games yet. Add your team under Team, then start one under New game."):t("You're not in any games yet. Your manager will add you.")}</div>`)
       :A.tab==='new'?(setTimeout(()=>acct.est(),0),adminCreate()):A.tab==='team'?adminUsers():profileCard()}
+      ${window._bip?`<button class="btn quiet" onclick="acct.install()">📲 ${t("Install EMPIRE on this device")}</button>`:(/iphone|ipad/i.test(navigator.userAgent)&&!navigator.standalone?`<p class="small muted">📲 ${t("On iPhone: tap Share, then Add to Home Screen to install EMPIRE as an app.")}</p>`:'')}
       <button class="btn ghost" onclick="_tut=0;VIEW='tutorial';render()">${t("How to play — tutorial")}</button><p class="small muted" style="opacity:.5">${VERSION}</p></div>`)};
   lobby=function(){VIEW='home';home()};
+  function chatScreen(){const ch=A.chat||[];el(`${topbar(t('Table chat'))}<div class="card" id="chatbox" style="text-align:left;max-height:55vh;overflow:auto">${ch.length?ch.map(c=>`<div class="row small" style="display:block"><b style="color:${c.pid===NET.pid?'var(--gold)':'inherit'}">${esc(c.name)}</b> <span class="muted" style="font-size:11px">${new Date(c.t).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</span><br>${esc(c.text)}</div>`).join(''):`<p class="small muted">${t("No messages yet. Negotiate deals, trash-talk, form alliances.")}</p>`}</div>
+    <textarea id="chatin" maxlength="500" rows="2" style="width:100%" oninput="window._chatDraft=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();acct.send()}">${esc(window._chatDraft||'')}</textarea>
+    <button class="btn primary" onclick="acct.send()">${t("Send")}</button><button class="btn quiet" onclick="acct.chat(false)">${t("Back to the game")}</button>`);
+    const bx=document.getElementById('chatbox');if(bx)bx.scrollTop=bx.scrollHeight;const ci=document.getElementById('chatin');if(ci&&window._chatFocus){ci.focus();ci.setSelectionRange(ci.value.length,ci.value.length)}
+    if(ci)ci.addEventListener('focus',()=>window._chatFocus=true);if(ci)ci.addEventListener('blur',()=>window._chatFocus=false);
+    try{localStorage.setItem('empire_chat_'+A.gid,String(ch.length?ch[ch.length-1].t:0))}catch(e){}}
+  const _render=render;render=function(){if(VIEW==='game'&&S&&A.gid&&A.chatOpen){closeSheet();chatScreen();return}_render()};
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();window._bip=e;if(!A.gid)render()});
   const _actor=actor;actor=function(){if(S&&S.simul&&NET.pid!=null&&P()[NET.pid])return P()[NET.pid];return _actor()};
   const _tl=turnLabel;turnLabel=function(){return S&&S.simul?t('Everyone plays'):_tl()};
   const _act=act;act=function(){const me=S&&S.simul&&P()[NET.pid];if(me&&me.turnDone){el(`${topbar(turnLabel())}<h2>${t('Turn submitted')}</h2><div class="card" style="text-align:left">${P().map(p=>`<div class="row"><span class="l">${esc(p.name)}</span><span class="v">${p.turnDone?'✓ '+t('done'):t('still playing')}</span></div>`).join('')}</div><button class="btn quiet" onclick="_standings=true;render()">${t('Standings')}</button><button class="btn quiet" onclick="acct.back()">${t('Back to my games')}</button>`);return}_act()};
@@ -112,7 +126,8 @@ if(location.protocol!=='file:'){(function(){
     else if(S.screen==='act'){const a=actor();bar=a.id===NET.pid?tf("Your turn — it ends automatically in {0}.",dl):tf("{0}'s turn — auto-ends in {1}.",esc(a.name),dl);}
     else if(S.screen!=='final'){const n=P().filter(p=>m.ready[p.id]).length,me=m.ready[NET.pid];
       bar=`${tf("{0} of {1} ready · continues when everyone is ready or in {2}.",n,P().length,dl)} ${me?`<b>${t("You're ready ✓")}</b>`:`<button class="btn primary" style="${btnS};display:inline-flex;width:auto;margin-left:6px" onclick="acct.ready()">${t("I'm ready")}</button>`}`;}
-    return `<div class="small" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><a href="#" onclick="acct.back();return false" style="color:var(--gold)">◀ ${t("My games")}</a><span class="muted">${esc(m.name)}</span></div>`+_tb(ph)+
+    const seenT=+(()=>{try{return localStorage.getItem('empire_chat_'+A.gid)}catch(e){return 0}})()||0;const unread=(A.chat||[]).filter(c=>c.t>seenT&&c.pid!==NET.pid).length;
+    return `<div class="small" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><a href="#" onclick="acct.back();return false" style="color:var(--gold)">◀ ${t("My games")}</a><span class="muted">${esc(m.name)}</span><a href="#" onclick="acct.chat(true);return false" style="color:var(--gold)">💬 ${t("Chat")}${unread?` <b style="background:var(--gold);color:#111;border-radius:9px;padding:0 6px">${unread}</b>`:''}</a></div>`+_tb(ph)+
       `<div class="small muted" style="margin:-8px 0 10px">${dots}</div>`+(bar?`<div class="status" style="text-align:left">${bar}</div>`:'');};
   (async()=>{const r=await call('/api/me');A.user=r.user||null;A.setup=!!r.setup;if(A.user)await acct.loadGames();else render();})();
 })();}

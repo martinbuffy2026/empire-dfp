@@ -540,7 +540,7 @@ function tline(s){
 }
 
 /* ===================== CONFIG ===================== */
-const VERSION='v26 · DFP team edition';
+const VERSION='v27 · DFP team edition';
 const K=1000,RETIRE=75,MAXBIZ=10,MAXPLAYERS=10;
 const PEER_OPTS={debug:0,config:{iceServers:[
   {urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},
@@ -2727,6 +2727,34 @@ const ADV_ACT={
 };
 Object.assign(ACT,ADV_ACT);
 
+/* ===================== COACHING QUIZ (engine) ===================== */
+const QUIZ=[
+ {q:'Your business made $200k revenue and spent $150k. What is its profit?',o:['$50k','$200k','$350k','$150k'],a:0,w:'Profit is revenue minus expenses: $200k − $150k = $50k.'},
+ {q:'Which is usually the safest investment?',o:['Government bonds','High-yield bonds','A single tech stock','A brand-new startup'],a:0,w:'Government bonds have the lowest default risk, which is why they pay less.'},
+ {q:'What does "net worth" mean?',o:['Everything you own minus everything you owe','Your yearly salary','Your cash in the bank','Your business revenue'],a:0,w:'Net worth is assets minus liabilities.'},
+ {q:'A loan at 10% interest on $100k costs about how much interest in the first year?',o:['$10k','$1k','$100k','$20k'],a:0,w:'10% of $100k is $10k.'},
+ {q:'Why do customers on recurring service contracts matter so much?',o:['Predictable revenue every year','They never complain','They pay no tax','They cost nothing to serve'],a:0,w:'Recurring contracts make revenue predictable, which also raises what a business is worth.'},
+ {q:'What is cash flow?',o:['Money actually coming in and going out','Profit on paper','Your credit limit','The value of your property'],a:0,w:'A profitable business can still run out of cash if customers pay late.'},
+ {q:'Accounts receivable are…',o:['Invoices customers have not paid yet','Bills you owe suppliers','Your savings','Tax refunds'],a:0,w:'Receivables are money owed to you. Collect them or they can turn into bad debt.'},
+ {q:'Diversifying your investments mainly…',o:['Reduces risk','Guarantees higher returns','Avoids all taxes','Increases fees only'],a:0,w:'Spreading money across different assets means one bad bet hurts less.'},
+ {q:'A business valued at 5× profit makes $80k profit. Roughly what is it worth?',o:['$400k','$80k','$160k','$800k'],a:0,w:'5 × $80k = $400k.'},
+ {q:'If a technician can service 45 contracts and you have 60, what happens?',o:['Some inspections get missed','Revenue doubles','Nothing changes','Costs drop'],a:0,w:'Selling beyond capacity damages reputation. Hire before you oversell.'},
+ {q:'Raising prices usually…',o:['Raises revenue per sale but can lose customers','Always increases profit','Has no effect on customers','Lowers costs'],a:0,w:'Pricing is a trade-off between margin and volume.'},
+ {q:'What usually improves your credit score?',o:['Paying debts on time and keeping debt low','Taking many new loans','Missing a payment','Closing your business'],a:0,w:'Lenders reward reliable payment and moderate debt with lower rates.'},
+ {q:'Gross margin is…',o:['Revenue minus the direct cost of what you sold','Total revenue','Profit after tax','Cash in the bank'],a:0,w:'Gross margin shows how much each sale contributes before overheads.'},
+ {q:'Why might a company lease vans instead of buying them?',o:['Keeps cash free for growth','Leasing is always cheaper overall','Leased vans never break','No insurance is needed'],a:0,w:'Leasing spreads the cost; buying costs more up front but ends the payments.'},
+ {q:'Low staff morale most often leads to…',o:['Higher turnover and worse service','Lower wages','More customers','Higher prices'],a:0,w:'Replacing staff is expensive, and service suffers while you do.'},
+ {q:'Compound growth means…',o:['Earning returns on your past returns','Paying interest twice','A one-time bonus','Fixed yearly income'],a:0,w:'Reinvested returns grow on themselves. Time is your biggest ally.'},
+ {q:'An emergency cash reserve is mostly for…',o:['Surviving a bad year without selling assets cheap','Buying luxury items','Paying higher taxes','Impressing lenders only'],a:0,w:'Cash reserves stop a bad year from forcing fire sales or bankruptcy.'},
+ {q:'If interest rates rise, borrowing becomes…',o:['More expensive','Cheaper','Free','Unaffected'],a:0,w:'Higher rates mean higher payments on new and variable-rate debt.'},
+ {q:'What is a win rate in sales?',o:['Share of quotes that turn into customers','Number of salespeople','Average price','Profit margin'],a:0,w:'Better reputation and sharper pricing raise your win rate.'},
+ {q:'A holding company is mainly used to…',o:['Hold businesses and investments, often for tax planning','Pay employees','Sell products directly','Avoid all debt'],a:0,w:'Holdcos separate ownership from operations and can help with tax and risk.'},
+];
+function quizDue(){return S&&S.screen==='close'&&(S.year%Math.max(1,Math.round(roundsPerYear()/4))===0)}
+function quizFor(p){return QUIZ[(S.year*7+p.id*3+(S.seedQ||0))%QUIZ.length]}
+ACT.quiz=function(pid,ans){const p=P()[pid];if(!p||!quizDue()||p.quizY===S.year)return;const q=quizFor(p);p.quizY=S.year;p.quizN=(p.quizN||0)+1;
+  if(+ans===q.a){p.cash+=5*K;p.quizOK=(p.quizOK||0)+1;p.quizLast=1;log(tf('{0} aced the coaching question (+{1}).',p.name,fmt(5*K)))}else p.quizLast=0;};
+
 /* ===================== NETWORK ===================== */
 let VIEW='home';let _standings=false;let _balance=false;let _debrief=false;let _tut=0;let _pollTimer=null,_lastJSON='';let S_START=null;
 function canRestart(){return !!S_START&&NET.mode==='local';}
@@ -3747,6 +3775,7 @@ function close(){
   ${P().map(p=>`<div class="card"><h3>${esc(p.name)}${p.age?` <span class="muted small">age ${ageOf(p)}</span>`:''}</h3>
   ${(p.taxLines||[]).map(([lbl,v])=>`<div class="row"><span class="l">${esc(tline(lbl))}</span><span class="v neg">${fmt(v)}</span></div>`).join('')||`<div class="row"><span class="l muted">${t("No tax owed this year")}</span></div>`}
   <div class="row"><b class="l">${p.locked?t('Locked score'):t('Net worth')}</b><b class="v">${fmt(score(p))}</b></div></div>`).join('')}
+  ${NET.mode==='net'&&NET.pid!=null&&P()[NET.pid]?coachCard(P()[NET.pid]):''}
   ${hostOnly(`${t(S.timescale==='month'?"Begin month":"Begin year")} ${S.year+1}`,(NET.solo?"":"window._handed=false;")+"dispatch('advance')")}`);
 }
 /* Draw a net-worth-over-time line chart into the PDF. */
@@ -4053,6 +4082,29 @@ function advScreen(){const p=P()[NET.pid!=null&&NET.mode==='net'?NET.pid:actor()
     ${mine?`<div class="small muted" style="margin-bottom:8px">${tf("{0} action(s) left · cash {1}",p.actions,fmt(p.cash))}</div>`:`<div class="status">${t("You can make changes during your own turn.")}</div>`}
     ${body}<button class="btn primary" onclick="_adv=false;render()">${t("Back")}</button>`);
 }
+
+/* ===================== COACHING (screens) ===================== */
+function coachTips(p){const tips=[];const nw=netWorth(p),debt=debtOf(p),lc=livingCost(p)*TS();
+  p.bizzes.forEach(b=>{const pr=b.yr?b.yr.rev-b.yr.exp:0;if(b.yr&&b.yr.rev>0&&pr<0)tips.push(tf('{0} lost {1} this period. Check its pricing, wages and costs, or grow revenue before expanding.',bizName(b),fmt(-pr)))});
+  if(p.cash<lc)tips.push(t('Your cash would not cover one period of living costs. Build a reserve so a bad year does not force a fire sale.'));
+  if(nw>0&&debt>nw*.6)tips.push(t('Debt is over 60% of your net worth. Pay some down before borrowing more; it is lowering your credit and raising your rates.'));
+  if(!p.bizzes.length&&p.cash>250*K)tips.push(t('You have plenty of cash but no business. Idle cash does not grow; consider launching or buying one.'));
+  if(p.bizzes.length===1&&nw>0&&bizValue(p.bizzes[0])>nw*.85)tips.push(t('Almost everything you own is in one business. Diversify into property, bonds or funds to cut your risk.'));
+  if(S.adv)p.bizzes.forEach(b=>{if(!b.ops)return;
+    if(b.fp&&b.fp.contracts>fpCapacity(b))tips.push(tf('{0} has more contracts than your techs can service. Hire before you lose them.',bizName(b)));
+    if(b.fp&&b.fp.contracts<fpCapacity(b)*.6)tips.push(tf('{0} techs are under-used. Run a sales push to fill their schedules.',bizName(b)));
+    if(b.ops.morale<40)tips.push(tf('Morale at {0} is low. Raise wages or run training before people quit.',bizName(b)));
+    if(b.ops.sat<40)tips.push(tf('Customers of {0} are unhappy. Better quality or fairer prices will lift revenue.',bizName(b)));
+    if(b.fp&&b.fp.ar>40*K&&!b.fp.collect)tips.push(tf('{0} has {1} in unpaid invoices. Run a collections push.',bizName(b),fmt(b.fp.ar)))});
+  if(S.adv&&p.credit<600)tips.push(t('Your credit score is weak, so loans cost you more. Keep cash positive and debt down to rebuild it.'));
+  if(!tips.length)tips.push(t('Solid period: cash covers your costs, debt is under control and your businesses are profitable. Keep reinvesting.'));
+  return tips.slice(0,3)}
+function coachCard(p){const q=quizDue()&&quizFor(p);const done=p.quizY===S.year;
+  return `<div class="card" style="text-align:left;border-left:4px solid var(--gold)"><h3>${t("Coach's notes")}${NET.mode==='net'?'':' — '+esc(p.name)}</h3>${coachTips(p).map(x=>`<div class="row small"><span class="l">• ${esc(x)}</span></div>`).join('')}
+  ${q?`<div style="border-top:1px solid #ccc;margin-top:8px;padding-top:8px"><b>${t("Quick question")}</b> <span class="small muted">${t("(+$5k if right)")}</span><p class="small">${esc(t(q.q))}</p>
+    ${done?`<div class="status">${p.quizLast?t('Correct! +$5k.'):tf('Not quite. The answer: {0}.',esc(t(q.o[q.a])))} ${esc(t(q.w))}</div>`
+    :`<div class="grid2">${q.o.map((o,i)=>[o,i]).sort((a,b)=>((a[1]*7+S.year)%4)-((b[1]*7+S.year)%4)).map(([o,i])=>`<button class="btn quiet" style="min-height:0;padding:8px;justify-content:center;font-size:13px" onclick="dispatch('quiz',${i})">${esc(t(o))}</button>`).join('')}</div>`}
+    ${p.quizN?`<p class="small muted">${tf('Your score: {0} of {1}',p.quizOK||0,p.quizN)}</p>`:''}</div>`:''}</div>`}
 
 snapshotEN();applyLang();render();
 </script>
