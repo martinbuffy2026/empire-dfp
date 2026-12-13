@@ -33,7 +33,7 @@ if(location.protocol!=='file:'){(function(){
     async advance(id){await call('/api/games/'+id+'/advance',{});await acct.loadGames();},
     async del(id,name){if(!confirm(tf('Delete the game "{0}"? This cannot be undone.',name)))return;await call('/api/games/'+id+'/delete',{});await acct.loadGames();},
     open(id){A.chatOpen=false;A.rep=null;A.gidShown=null;_charts=false;_offers=false;_gloss=false;_arena=false;_city=false;A.gid=id;last='';_adv=false;_debrief=false;_balance=false;_standings=false;poll();},
-    back(){A.gid=null;S=null;_adv=false;VIEW='home';acct.loadGames();},
+    back(){window.scrollTo(0,0);A.gid=null;S=null;_adv=false;VIEW='home';acct.loadGames();},
     chat(o){A.chatOpen=o;if(o)try{localStorage.setItem('empire_chat_'+A.gid,String((A.meta&&A.meta.chat||[]).length?A.meta.chat[A.meta.chat.length-1].t:0))}catch(e){}render();},
     async send(){const v=(window._chatDraft||'').trim();if(!v||!A.gid)return;window._chatDraft='';await call('/api/games/'+A.gid+'/chat',{text:v});last='';poll();},
     async install(){if(window._bip){window._bip.prompt();window._bip=null;render()}},
@@ -139,7 +139,7 @@ if(location.protocol!=='file:'){(function(){
       <div class="card" style="text-align:left"><label class="small">${t("New password (8+ characters)")}</label><input id="npw" type="password" autocomplete="new-password"></div><button class="btn primary" onclick="acct.changePw()">${t("Save password")}</button></div>`);return}
     const adm=A.user.isAdmin;const tabs=[['games',t('Games')],['learn',t('Practice')],['league',t('League')],...(adm?[['new',t('New')],['team',t('Team')]]:[]),['me',t('Profile')]];
     const mine=A.games.filter(g=>g.you>=0&&g.status==='active'),others=A.games.filter(g=>!(g.you>=0&&g.status==='active'));
-    el(`<div class="hand"><h1>EMPIRE</h1><p class="muted">${tf("Signed in as {0}",esc(A.user.name))}</p>
+    el(`<div class="hand"><div style="position:sticky;top:env(safe-area-inset-top);z-index:60;background:#111;margin:0 -16px;padding:6px 16px 4px"><h1 style="margin:0">EMPIRE</h1><p class="muted" style="margin:2px 0 0">${tf("Signed in as {0}",esc(A.user.name))}</p></div>
       <div class="grid2" style="grid-template-columns:repeat(${Math.min(4,tabs.length)},1fr);margin:6px 0 14px">${tabs.map(([k,l])=>`<button class="btn ${A.tab===k?'':'quiet'}" style="${btnS}" onclick="acct.tab('${k}')">${l}</button>`).join('')}</div>${msg()}
       ${A.rep?reportView():A.tab==='learn'?`<div class="card" style="text-align:left"><h3>${t("Practice lessons")}</h3><p class="small muted">${t("Short solo challenges in Advanced mode. They move on as soon as you are ready and don't count toward the league.")}</p>${Object.entries(A.lessons||{}).map(([k,l])=>opt(t(l.name),t(l.goal),'',`acct.lesson('${k}')`,false)).join('')}</div>`
       :A.tab==='league'?exportBtn()+`<div class="card" style="text-align:left"><h3>${t("League table")}</h3><p class="small muted">${t("Points from finished games: 10 for 1st, 6, 4, 2, 1.")}</p>${(A.leagueRows||[]).map((r,i)=>`<div class="row"><span class="l">${i+1}. ${esc(r.name)}<small>${tf('{0} games · {1} wins',r.games,r.wins)}</small></span><span class="v"><b>${r.points}</b></span></div>`).join('')||`<p class="small muted">${t("No finished games yet.")}</p>`}</div>`
